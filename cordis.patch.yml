@@ -1,0 +1,14 @@
+# Local DSH Web composition for the Gitee Enterprise workbench.
+- id: webserver
+  config:
+    host: '127.0.0.1'
+    port: 8787
+    compression: gzip
+    compressionLevel: 1
+    compressionThresholdBytes: 1024
+
+- insert:
+    - id: gitee-ent-workbench-host
+      name: ./host/lib/types/index.js
+    - id: gitee-ent-workbench-web
+      name: ./web/lib/index.js

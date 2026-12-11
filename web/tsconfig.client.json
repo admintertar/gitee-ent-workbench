@@ -1,0 +1,33 @@
+{
+  "extends": "../../dsh/tsconfig.base.client.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo",
+    "typeRoots": ["../../dsh/scripts/types", "../../dsh/node_modules/@types"],
+    "types": ["client-build-environment", "client-assets"]
+  },
+  "include": [
+    "src/client",
+    "src/css-modules.d.ts"
+  ],
+  "references": [
+    { "path": "../../dsh/vendor/cordis" },
+    { "path": "../../dsh/packages/api/remotes/tsconfig.client.json" },
+    { "path": "../../dsh/packages/api/session-controller/tsconfig.client.json" },
+    { "path": "../../dsh/packages/api/workspace-controller/tsconfig.client.json" },
+    { "path": "../../dsh/packages/client/locale/tsconfig.client.json" },
+    { "path": "../../dsh/packages/client/store" },
+    { "path": "../../dsh/packages/client/ui-layout" },
+    { "path": "../../dsh/packages/client/ui-primitives" },
+    { "path": "../../dsh/packages/client/ui-renderer" },
+    { "path": "../../dsh/packages/client/ui-session" },
+    { "path": "../../dsh/packages/client/ui-settings/tsconfig.client.json" },
+    { "path": "../../dsh/packages/client/ui-sidebar" },
+    { "path": "../../dsh/packages/client/ui-slots" },
+    { "path": "../../dsh/packages/client/ui-workspace/tsconfig.client.json" },
+    { "path": "../../dsh/packages/core/session" },
+    { "path": "../../dsh/packages/util/brand" },
+    { "path": "../../dsh/packages/util/values" }
+  ]
+}

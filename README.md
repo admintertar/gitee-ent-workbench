@@ -1,0 +1,22 @@
+# Gitee Enterprise 项目工作台
+
+本地单人工作台插件，按 Host 和 Web 两个部分开发。
+
+- [`host/`](host/README.md) 提供可恢复的 OAuth 会话、Gitee 页面数据 API、MCP 企业令牌配置和 `gitee-ent-workbench` MCP Server 注册。
+- [`web/`](web/README.md) 提供企业/项目流程、DSH Workspace 绑定、三栏工作台和会话联动，并调用 Host API。
+- [`docs/web-flow-and-host-api.md`](docs/web-flow-and-host-api.md) 记录产品流程和 Host API 契约。
+- [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
+
+该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+
+## 本机启动
+
+先构建 Host 和 Web 插件，再通过 DSH 的 Web profile 加载本目录的 Cordis overlay。需要 Node.js 24：
+
+```sh
+PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node gitee-ent-workbench/web/scripts/build.mjs
+PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node dsh/node_modules/typescript/bin/tsc -p gitee-ent-workbench/host/tsconfig.json
+PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node --import dsh/node_modules/tsx/dist/loader.mjs dsh/apps/cli/src/bin.ts web --patch "$PWD/gitee-ent-workbench/cordis.patch.yml" --no-open
+```
+
+启动后打开终端输出的 `http://127.0.0.1:8787/?token=...` 地址。OAuth 应用登记的回调地址需与工作台生成值完全一致：`http://127.0.0.1:8787/gitee-ent-workbench/oauth/callback`。本机 OAuth 验证 Demo 使用独立路径 `/oauth/callback`，不能直接作为工作台回调地址。

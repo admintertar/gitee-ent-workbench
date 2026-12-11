@@ -1,0 +1,14 @@
+{
+  "extends": "../../dsh/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo",
+    "types": ["node"],
+    "typeRoots": ["../../dsh/node_modules/@types"]
+  },
+  "include": ["src/index.ts"],
+  "references": [
+    { "path": "../../dsh/vendor/cordis" }
+  ]
+}

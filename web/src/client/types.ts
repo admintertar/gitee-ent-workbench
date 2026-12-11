@@ -1,0 +1,109 @@
+/** Shared domain types for the Gitee Enterprise workbench browser plugin. */
+
+export interface WorkbenchUser {
+  readonly id: number | string
+  readonly login: string
+  readonly name: string | null
+  readonly avatarUrl?: string | null | undefined
+}
+
+export interface WorkbenchStatus {
+  readonly connected: boolean
+  readonly user: WorkbenchUser | null
+  readonly oauthExpiresAt: string | null
+  readonly mcpTokenConfigured: boolean
+  readonly oauthClientId?: string | null | undefined
+  readonly oauthSecretConfigured?: boolean | undefined
+}
+
+export interface EnterpriseSummary {
+  readonly id: number
+  readonly name: string
+  readonly path?: string | undefined
+  readonly avatarUrl?: string | undefined
+}
+
+export interface ProgramSummary {
+  readonly id: number
+  readonly name: string
+  readonly description?: string | undefined
+  readonly status?: string | undefined
+  readonly ident?: string | undefined
+  readonly raw: Record<string, unknown>
+}
+
+export interface RepositorySummary {
+  readonly id: number | string
+  readonly name: string
+  readonly path: string
+  readonly fullName?: string | undefined
+  readonly webUrl?: string | undefined
+  readonly isPublic?: boolean | undefined
+  readonly raw: Record<string, unknown>
+}
+
+export type WorkItemCategory = 'requirement' | 'task' | 'bug' | 'other'
+
+export interface WorkItemSummary {
+  readonly id: number | string
+  readonly ident: string
+  readonly title: string
+  readonly description: string
+  readonly category: WorkItemCategory
+  readonly typeLabel: string
+  readonly stateName: string
+  readonly priorityLabel?: string | undefined
+  readonly assigneeName?: string | undefined
+  readonly authorName?: string | undefined
+  readonly updatedAt?: string | undefined
+  readonly htmlUrl?: string | undefined
+  readonly raw: Record<string, unknown>
+}
+
+export interface ProjectDataSnapshot {
+  readonly program: ProgramSummary
+  readonly repositories: readonly RepositorySummary[]
+  readonly loadedAt: string
+  readonly cached: boolean
+}
+
+export interface IssuePageSnapshot {
+  readonly issues: readonly WorkItemSummary[]
+  readonly page: number
+  readonly perPage: number
+  readonly totalCount?: number | undefined
+  readonly loadedAt: string
+  readonly cached: boolean
+}
+
+export interface RecentProjectRef {
+  readonly enterpriseId: number
+  readonly enterpriseName: string
+  readonly programId: number
+  readonly programName: string
+}
+
+export interface LocalProjectBinding {
+  readonly enterpriseId: number
+  readonly programId: number
+  readonly localRootPath: string
+  readonly workspaceId?: string | undefined
+  readonly updatedAt: string
+}
+
+export type FailureKind =
+  | 'unauthorized'
+  | 'mcp-token-required'
+  | 'forbidden'
+  | 'not-found'
+  | 'rate-limited'
+  | 'network'
+  | 'invalid-input'
+  | 'unknown'
+
+export interface WorkbenchFailure {
+  readonly status: number
+  readonly code: string
+  readonly message: string
+  readonly kind: FailureKind
+}

@@ -1,0 +1,165 @@
+import { execFileSync } from 'node:child_process'
+import { readFile, rm } from 'node:fs/promises'
+import { dirname, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { transform } from '../../../dsh/node_modules/lightningcss/node/index.mjs'
+import { build, Rolldown } from '../../../dsh/node_modules/tsdown/dist/index.mjs'
+
+const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const DSH_ROOT = resolve(PACKAGE_DIR, '../../dsh')
+const TSC_BIN = resolve(DSH_ROOT, 'node_modules/typescript/bin/tsc')
+
+const PLATFORM_EXTERNALS = new Set([
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
+  '@deepseek-ai/cordis',
+  'zod',
+  '@tanstack/react-virtual',
+  '@deepseek-ai/dsh-client-store',
+  '@deepseek-ai/dsh-client-ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-dockkit',
+])
+
+function stripClientSuffix(specifier) {
+  return specifier.endsWith('/client') ? specifier.slice(0, -'/client'.length) : specifier
+}
+
+function isPlatformExternal(specifier) {
+  return PLATFORM_EXTERNALS.has(specifier) || PLATFORM_EXTERNALS.has(stripClientSuffix(specifier))
+}
+
+const CSS_VIRTUAL_PREFIX = '\0gitee-css:'
+const CSS_VIRTUAL_SUFFIX = '.mjs'
+
+async function main() {
+  const manifest = JSON.parse(await readFile(resolve(PACKAGE_DIR, 'package.json'), 'utf8'))
+  const packageId = manifest.name
+
+  execFileSync(process.execPath, [TSC_BIN, '-b', resolve(PACKAGE_DIR, 'tsconfig.json')], {
+    cwd: PACKAGE_DIR,
+    stdio: 'inherit',
+  })
+
+  await build({
+    cwd: PACKAGE_DIR,
+    entry: { index: 'lib/types/index.js' },
+    outDir: 'lib',
+    format: ['esm'],
+    platform: 'node',
+    target: 'es2024',
+    fixedExtension: false,
+    dts: false,
+    clean: false,
+    deps: {
+      neverBundle: id => id.startsWith('@deepseek-ai/'),
+    },
+  })
+
+  const styles = new Map()
+  const styleMarker = '/*__dshChunkStyles_gitee_workbench__*/'
+
+  await build({
+    cwd: PACKAGE_DIR,
+    entry: { client: 'src/client/index.ts' },
+    outDir: 'lib',
+    format: ['cjs'],
+    platform: 'browser',
+    target: 'es2024',
+    fixedExtension: false,
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    minify: { compress: false, mangle: false },
+    deps: {
+      neverBundle: isPlatformExternal,
+      alwaysBundle: specifier => !isPlatformExternal(specifier),
+    },
+    inputOptions: {
+      resolve: {
+        conditionNames: [
+          (process.env.NODE_ENV ?? 'production') === 'development' ? 'development' : 'production',
+          'browser',
+          'import',
+          'module',
+          'default',
+        ],
+      },
+    },
+    define: {
+      'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV ?? 'production'),
+      'import.meta.env.MODE': JSON.stringify(process.env.NODE_ENV ?? 'production'),
+      'import.meta.env': JSON.stringify({ MODE: process.env.NODE_ENV ?? 'production' }),
+    },
+    plugins: [
+      {
+        name: 'gitee-css-modules',
+        resolveId(source, importer) {
+          if (!source.endsWith('.module.css')) return null
+          const abs = importer ? resolve(dirname(importer), source) : resolve(PACKAGE_DIR, source)
+          return `${CSS_VIRTUAL_PREFIX}${abs}${CSS_VIRTUAL_SUFFIX}`
+        },
+        async load(virtualId) {
+          if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
+          const fileId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+          const source = await readFile(fileId)
+          const compiled = transform({
+            filename: fileId,
+            code: source,
+            cssModules: { pattern: '[hash]_[local]' },
+            minify: true,
+          })
+          const classMap = {}
+          for (const [local, exp] of Object.entries(compiled.exports ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+            classMap[local] = exp.name
+          }
+          const relPath = relative(PACKAGE_DIR, fileId).split(sep).join('/')
+          styles.set(virtualId, {
+            path: relPath,
+            cssText: compiled.code.toString(),
+          })
+          return {
+            code: `export default ${JSON.stringify(classMap)};`,
+            moduleSideEffects: 'no-treeshake',
+          }
+        },
+      },
+      {
+        name: 'gitee-dsh-style-factory',
+        renderChunk(code, chunk) {
+          const marker = code.indexOf(styleMarker)
+          if (marker < 0) {
+            throw new Error(`build: missing style factory marker in ${chunk.fileName}`)
+          }
+          const resources = new Map()
+          for (const moduleId of Object.keys(chunk.modules)) {
+            const style = styles.get(moduleId)
+            if (style !== undefined) resources.set(style.path, style)
+          }
+          const entries = [...resources.values()]
+            .map(style => `${JSON.stringify(style.path)}: { text: () => ${JSON.stringify(style.cssText)} }`)
+            .join(',')
+          const output = new Rolldown.RolldownMagicString(code)
+          output.overwrite(
+            marker,
+            marker + styleMarker.length,
+            resources.size === 0 ? '' : `, meta: () => ({ stylesheets: {${entries}} })`,
+          )
+          return output
+        },
+      },
+    ],
+    outputOptions: {
+      entryFileNames: 'client.js',
+      banner: () => `window.__ModuleLoader__.load({ id: ${JSON.stringify(packageId)}, factory: (require) => {`,
+      intro: 'var module = { exports: {} }; var exports = module.exports;',
+      footer: `return module.exports; }${styleMarker} });`,
+    },
+  })
+
+  await rm(resolve(PACKAGE_DIR, 'lib/client.d.ts'), { force: true }).catch(() => {})
+}
+
+await main()

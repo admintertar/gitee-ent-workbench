@@ -1,0 +1,17 @@
+{
+  "extends": "../../dsh/tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "types": ["node"],
+    "typeRoots": ["../../dsh/node_modules/@types"]
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../../dsh/vendor/cordis" },
+    { "path": "../../dsh/vendor/schemastery" },
+    { "path": "../../dsh/packages/host/webserver" },
+    { "path": "../../dsh/packages/credentials/credentials" },
+    { "path": "../../dsh/packages/mcp/mcp-manager" }
+  ]
+}

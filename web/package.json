@@ -1,0 +1,56 @@
+{
+  "name": "gitee-ent-workbench-web",
+  "version": "0.1.0",
+  "description": "Gitee Enterprise project workbench Web UI plugin for DSH",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "node ../../dsh/node_modules/typescript/bin/tsc -b tsconfig.json",
+    "build": "node ./scripts/build.mjs",
+    "test": "cd .. && node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-locale": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-layout": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-session": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-settings": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-sidebar": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.2.3-alpha.4",
+    "react": "^19.3.1"
+  }
+}
