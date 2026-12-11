@@ -1,4 +1,4 @@
-/** Browser entry of the Gitee Enterprise project workbench plugin replacing DSH's default web interface. */
+/** Browser entry of the Gitee Enterprise project workbench integrated into DSH's native shell. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -9,15 +9,27 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { createWorkbenchApi } from './api.ts'
+import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
+import {
+  createPanelLabel,
+  createRepositoryCount,
+  KNOWLEDGE_PANEL_ID,
+  KnowledgePanelIcon,
+  OVERVIEW_PANEL_ID,
+  OverviewPanelIcon,
+  REPOSITORIES_PANEL_ID,
+  RepositoriesPanelIcon,
+} from './GiteeMainPanels.tsx'
+import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeRightbar } from './GiteeRightbar.tsx'
 import { GiteeSettingsModal, type SettingsSectionRow, type SettingsSectionsSource } from './GiteeSettingsModal.tsx'
 import { GiteeSidebar, type WorkbenchSlotInjected } from './GiteeSidebar.tsx'
+import { GiteeBrandMark, GiteeBrandName, GiteeFooterAction } from './GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
 import { TokenModalOverlay } from './TokenModalOverlay.tsx'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
 import {
   createWorkbenchStore,
-  PANEL_ID,
   type WorkbenchBridge,
 } from './workbenchStore.ts'
 
@@ -35,10 +47,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /** Client services required before mounting the Gitee workbench full UI replacement. */
 export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace']
-
-function EmptySlot() {
-  return null
-}
 
 function resolveSlotLabelText(label: unknown): string | undefined {
   if (typeof label === 'string') return label
@@ -91,7 +99,7 @@ function createBridge(ctx: Context, settingsSections: SettingsSectionsSource): W
   }
 }
 
-/** Replace DSH's default chrome/sidebars and mount Gitee workbench slots plus cloned DSH Settings modal. */
+/** Fill DSH sidebar seats and mount the Gitee workbench panels and overlays. */
 export function apply(ctx: Context): void {
   ctx.effect(
     () => ctx.locale.register(NS, { zh, en }),
@@ -102,6 +110,8 @@ export function apply(ctx: Context): void {
   const bridge = createBridge(ctx, settingsSections)
   const store = createWorkbenchStore(bridge)
   const slotInjected: WorkbenchSlotInjected = { store, bridge }
+  const t = ctx.locale.bind(NS)
+  const RepositoryCount = createRepositoryCount(store)
 
   ctx.effect(() => () => store.dispose(), 'gitee-ent-workbench-web: store')
   void store.bootstrap()
@@ -109,7 +119,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('main', () => {
     const dispose = ctx.slots.register({
       name: 'main',
-      key: PANEL_ID,
+      key: OVERVIEW_PANEL_ID,
       locale: NS,
       inject: () => slotInjected,
     }, WorkbenchPage)
@@ -123,12 +133,72 @@ export function apply(ctx: Context): void {
     return dispose
   })
 
-  ctx.slots.inject('sidebar', () => ctx.slots.register({
-    name: 'sidebar',
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: REPOSITORIES_PANEL_ID,
+    locale: NS,
+    inject: () => slotInjected,
+  }, GiteeRepositoriesPage))
+
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: KNOWLEDGE_PANEL_ID,
+    locale: NS,
+  }, GiteeKnowledgePage))
+
+  ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
+    name: 'sidebar.brand.mark',
+    priority: -100,
+    inject: () => slotInjected,
+  }, GiteeBrandMark))
+
+  ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
+    name: 'sidebar.brand.name',
+    priority: -100,
+    locale: NS,
+    inject: () => slotInjected,
+  }, GiteeBrandName))
+
+  const panelEntries: readonly {
+    readonly id: string
+    readonly label: () => string
+    readonly order: number
+    readonly component: typeof OverviewPanelIcon
+  }[] = [
+    { id: OVERVIEW_PANEL_ID, label: createPanelLabel(t, 'panelOverview'), order: 10, component: OverviewPanelIcon },
+    { id: REPOSITORIES_PANEL_ID, label: createPanelLabel(t, 'panelRepositories'), order: 20, component: RepositoriesPanelIcon },
+    { id: KNOWLEDGE_PANEL_ID, label: createPanelLabel(t, 'panelKnowledge'), order: 30, component: KnowledgePanelIcon },
+  ]
+  for (const entry of panelEntries) {
+    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: entry.id,
+      label: entry.label,
+      order: entry.order,
+      locale: NS,
+      inject: () => slotInjected,
+    }, entry.component))
+  }
+
+  ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+    name: 'sidebar.panellist.trailing',
+    id: REPOSITORIES_PANEL_ID,
+    inject: () => slotInjected,
+  }, RepositoryCount))
+
+  ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
+    name: 'sidebar.workspaces',
     priority: -100,
     locale: NS,
     inject: () => slotInjected,
   }, GiteeSidebar))
+
+  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action',
+    id: 'gitee-account',
+    locale: NS,
+    inject: () => slotInjected,
+  }, GiteeFooterAction))
 
   ctx.slots.inject('rightbar', () => ctx.slots.register({
     name: 'rightbar',
@@ -136,11 +206,6 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: () => slotInjected,
   }, GiteeRightbar))
-
-  ctx.slots.inject('shell.leading', () => ctx.slots.register({
-    name: 'shell.leading',
-    priority: -100,
-  }, EmptySlot))
 
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',

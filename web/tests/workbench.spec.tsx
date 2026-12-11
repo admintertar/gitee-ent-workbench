@@ -11,6 +11,9 @@ import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.
 import { GiteeRightbar } from '../src/client/GiteeRightbar.tsx'
 import { GiteeSettingsModal } from '../src/client/GiteeSettingsModal.tsx'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
+import { GiteeBrandMark, GiteeBrandName, GiteeFooterAction } from '../src/client/GiteeSidebarSlots.tsx'
+import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
+import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
 import { buildWorkItemPrompt } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
@@ -109,20 +112,24 @@ function HarnessFrame({
     return () => { store.dispose() }
   }, [store])
 
+  const useSectionScroller = (() => ({ bindScrollerRef: () => {} })) as never
+
   return (
     <div>
+      <GiteeBrandMark size={24} />
+      <GiteeBrandName store={store} t={t} />
       <GiteeSidebar
         store={store}
         bridge={bridge}
         t={t}
-        collapsed={false}
-        width={280}
-        drawer={false}
-        animating={false}
+        wide={true}
+        expandSidebar={() => {}}
+        useSectionScroller={useSectionScroller}
         useWorkspaces={useWorkspaces}
         useSessions={useSessions}
         {...sharedRuntime}
       />
+      <GiteeFooterAction store={store} t={t} wide={true} />
       <WorkbenchPage
         store={store}
         bridge={bridge}
@@ -132,6 +139,8 @@ function HarnessFrame({
         {...sharedRuntime}
         renderFactorySlot={((renderFactorySlot ?? (() => null)) as never)}
       />
+      <GiteeRepositoriesPage store={store} bridge={bridge} t={t} />
+      <GiteeKnowledgePage t={t} />
       <GiteeRightbar
         store={store}
         bridge={bridge}
@@ -453,7 +462,7 @@ describe('gitee-ent-workbench-web', () => {
 
     await screen.findByRole('heading', { name: 'Build workbench shell' })
     expect(screen.getByText('5 分钟缓存')).toBeTruthy()
-    expect(screen.getByText('Acme Corp / Unified Platform')).toBeTruthy()
+    expect(screen.getAllByTitle('Acme Corp / Unified Platform')).toHaveLength(1)
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
     expect(screen.queryByText('Earlier API Debug')).toBeNull()
@@ -534,7 +543,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(loadPersistedState().bindings['11:22']?.localRootPath).toBe('/Users/dev/unified-platform')
   })
 
-  it('formats quoted external prompt safely and loads full-replacement lazy-CJS bundle via __ModuleLoader__', () => {
+  it('formats quoted external prompt safely and loads sidebar-slot lazy-CJS bundle via __ModuleLoader__', () => {
     const prompt = buildWorkItemPrompt({
       enterpriseName: 'Acme',
       programName: 'Core',
@@ -621,16 +630,34 @@ describe('gitee-ent-workbench-web', () => {
 
     expect(injectedSlots).toEqual([
       'main',
-      'sidebar',
+      'main',
+      'main',
+      'sidebar.brand.mark',
+      'sidebar.brand.name',
+      'sidebar.panellist',
+      'sidebar.panellist',
+      'sidebar.panellist',
+      'sidebar.panellist.trailing',
+      'sidebar.workspaces',
+      'sidebar.footer.action',
       'rightbar',
-      'shell.leading',
       'shell.overlay',
       'shell.overlay',
     ])
-    expect(registerSpecs.find(spec => spec.name === 'sidebar')?.priority).toBe(-100)
+    expect(registerSpecs.find(spec => spec.name === 'sidebar')).toBeUndefined()
     expect(registerSpecs.find(spec => spec.name === 'rightbar')?.priority).toBe(-100)
-    expect(registerSpecs.find(spec => spec.name === 'shell.leading')?.priority).toBe(-100)
-    expect(registerSpecs.find(spec => spec.name === 'main')?.key).toBe('gitee-workbench')
+    expect(registerSpecs.filter(spec => spec.name === 'main').map(spec => spec.key)).toEqual([
+      'gitee-workbench',
+      'gitee-repositories',
+      'gitee-knowledge',
+    ])
+    expect(registerSpecs.filter(spec => spec.name === 'sidebar.panellist').map(spec => spec.id)).toEqual([
+      'gitee-workbench',
+      'gitee-repositories',
+      'gitee-knowledge',
+    ])
+    expect(registerSpecs.find(spec => spec.name === 'sidebar.panellist.trailing')?.id).toBe('gitee-repositories')
+    expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')?.priority).toBe(-100)
     expect(registerSpecs.filter(spec => spec.name === 'shell.overlay').map(spec => spec.id)).toEqual([
       'gitee-workbench.mcp-token',
       'gitee-workbench.settings',
@@ -770,7 +797,7 @@ describe('gitee-ent-workbench-web', () => {
 
     const trigger = screen.getByRole('button', { name: '账号与工作台菜单' })
     fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /设置/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Gitee 设置/ }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByRole('button', { name: 'Gitee账号与设置' })).toBeTruthy()
     expect(within(dialog).queryByRole('button', { name: '账号与余额' })).toBeNull()

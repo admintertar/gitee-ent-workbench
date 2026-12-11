@@ -1,0 +1,110 @@
+.page {
+  min-width: 0;
+  min-height: 100%;
+  padding: 36px 40px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+}
+
+.header > span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.header h1 {
+  margin: 6px 0 0;
+  font-size: 26px;
+  line-height: 34px;
+  font-weight: 600;
+}
+
+.header p,
+.description,
+.card p {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.header p {
+  margin: 8px 0 0;
+}
+
+.description {
+  margin: 18px 0 24px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.card,
+.context {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.cardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cardTitle h2,
+.context h2 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.card > strong {
+  display: block;
+  margin-top: 18px;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+}
+
+.card p {
+  margin: 4px 0 0;
+}
+
+.card code {
+  display: block;
+  overflow: hidden;
+  margin-top: 18px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context {
+  margin-top: 16px;
+}
+
+.context pre {
+  max-height: 360px;
+  overflow: auto;
+  margin: 12px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 24px 18px;
+  }
+}

@@ -1,0 +1,74 @@
+# DSH 原生左侧栏插槽改造实施计划
+
+**Goal:** 将 Gitee 工作台接入 DSH 原生左侧栏插槽，保留原生侧栏和其他插件面板，并将三个 Gitee 主面板加入 DSH 导航。
+
+**Architecture:** 移除 Gitee 对 `sidebar` 与 `shell.leading` 的遮蔽注册。通过 DSH 已声明的品牌、导航、Workspace 浏览区和底部操作插槽组合 Gitee UI。将现有引导/工作台主页面扩展成项目概览、代码仓库和知识库三个 `main` keyed slot。
+
+**Tech Stack:** React 19、TypeScript、DSH `ui-slots`、DSH `ui-sidebar`、Vitest、Testing Library。
+
+---
+
+本计划依据 [侧栏插槽设计](sidebar-slot-design.md)。DSH 仓库当前有未跟踪的 directory-picker-browse 编译产物。本次不改动 DSH 仓库，所有实现和测试文件均在 `gitee-ent-workbench/` 仓库内。
+
+## Task 1: 扩展 Gitee 主面板模型和文案
+
+**Files:**
+
+- Modify: `web/src/client/workbenchStore.ts`
+- Modify: `web/src/client/locales.ts`
+- Test: `web/tests/workbench.spec.tsx`
+
+1. 定义项目概览、代码仓库和知识库三个稳定 `MainPanelId` 常量，保留 `PANEL_ID` 兼容现有调用并让其代表项目概览。
+2. 为新增面板入口及主面板标题、知识库占位说明补充中英文文案。
+3. 调整 setup 与 workbench 路由，setup/recovery 选择项目概览；进入工作台时保持 DSH 会话视图；工作项会话跳转行为维持现状。
+4. 添加路由断言，覆盖进入 setup 选择 overview 及进入工作台切换至会话面板。
+
+## Task 2: 让 Gitee 内容填充 DSH 侧栏插槽
+
+**Files:**
+
+- Create: `web/src/client/GiteeSidebarSlots.tsx`
+- Modify: `web/src/client/GiteeSidebar.tsx`
+- Modify: `web/src/client/GiteeAccountLauncher.tsx`
+- Modify: `web/src/client/index.ts`
+- Modify: `web/tests/workbench.spec.tsx`
+
+1. 创建 `sidebar.brand.mark` occupant，使用 `GiteeIcon` 并遵循插槽传入尺寸。
+2. 创建 `sidebar.brand.name` occupant，显示工作台名称及非交互式当前项目上下文。
+3. 为 `sidebar.footer.action` 创建轻量包装组件，将 DSH 的 `wide` 状态传给现有 `GiteeAccountLauncher`。
+4. 将现有工作项区域改造为 `sidebar.workspaces` occupant，移除自绘 `<aside>`、品牌栏、折叠窄轨和账号底栏，保留 stepper、筛选、搜索、工作项列表及关联会话。
+5. 使用 DSH `sidebar.workspaces` 的 `useSectionScroller` 将工作项列表绑定到原生侧栏滚动交接机制。
+6. 在 `index.ts` 注册品牌和 footer slots，并移除 `sidebar` 与 `shell.leading` 的高优先级覆盖。保留当前 `rightbar` 实现。
+7. 增加注册测试，确保 Gitee 注册品牌、工作区 occupant 和 footer action，不注册 `sidebar` 覆盖。
+
+## Task 3: 注册三个导航项和主面板内容
+
+**Files:**
+
+- Create: `web/src/client/GiteeRepositoriesPage.tsx`
+- Create: `web/src/client/GiteeKnowledgePage.tsx`
+- Modify: `web/src/client/WorkbenchPage.tsx`
+- Modify: `web/src/client/index.ts`
+- Modify: `web/tests/workbench.spec.tsx`
+
+1. 在 root `sidebar.panellist` 为三个主面板 ID 注册本地化标签和顺序。
+2. 在 `sidebar.panellist.trailing` 为代码仓库 ID 注册不可交互的仓库数。
+3. 将现有 `WorkbenchPage` 作为项目概览面板，setup 时继续显示引导视图，工作台时显示项目基本信息和汇总信息。
+4. 增加代码仓库主面板并展示当前项目关联仓库、路径和可用链接。
+5. 增加知识库主面板占位内容。
+6. 测试三个 `main` ID、导航注册 ID 完全匹配，仓库数量仅作为装饰信息渲染，且账号菜单能从 DSH footer action 正常打开。
+
+## Task 4: 更新文档并完成验证
+
+**Files:**
+
+- Modify: `README.md`
+- Review: `docs/sidebar-slot-design.md`
+- Review: `docs/sidebar-slot-implementation-plan.md`
+
+1. 更新项目 README 对左侧栏结构、面板和工作项浏览区的描述。
+2. 运行 `npm test --prefix web`。
+3. 运行 `npm run typecheck --prefix web`。
+4. 运行 `npm run build --prefix web`。
+5. 检查 Gitee 仓库 `git status --short`，确认 DSH checkout 中已有的未跟踪构建产物未被纳入或修改。
+6. 在真实 DSH 页面检查原生侧栏品牌、折叠、面板切换、工作项滚动、账号入口和设置入口。

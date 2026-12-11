@@ -27,7 +27,10 @@ import type {
   WorkItemSummary,
 } from './types.ts'
 
-export const PANEL_ID = 'gitee-workbench' as MainPanelId
+export const OVERVIEW_PANEL_ID = 'gitee-workbench' as MainPanelId
+export const REPOSITORIES_PANEL_ID = 'gitee-repositories' as MainPanelId
+export const KNOWLEDGE_PANEL_ID = 'gitee-knowledge' as MainPanelId
+export const PANEL_ID = OVERVIEW_PANEL_ID
 export const AUTO_REFRESH_INTERVAL_MS = 5 * 60_000
 export const DEFAULT_ISSUES_PER_PAGE = 50
 
@@ -146,6 +149,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   let disposed = false
   let refreshTimer: number | undefined
   let issueQueryRevision = 0
+  let initialPanelSyncComplete = false
 
   const syncFrameMode = (phase: WorkbenchPhase): void => {
     try {
@@ -738,6 +742,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       return () => { listeners.delete(listener) }
     },
     onMainMounted: () => {
+      if (initialPanelSyncComplete) return
+      initialPanelSyncComplete = true
       syncFrameMode(state.phase)
     },
     dispose: () => {

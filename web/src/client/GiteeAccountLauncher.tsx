@@ -16,7 +16,7 @@ import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import css from './GiteeAccountLauncher.module.css'
 
 export interface GiteeAccountLauncherProps {
-  readonly wide: boolean
+  readonly wide?: boolean
   readonly store: WorkbenchStore
   readonly t: TranslateNS<typeof NS>
 }
@@ -161,7 +161,7 @@ export function GiteeAccountLauncher({
   }
 
   return (
-    <div className={cx(css.root, !wide && css.rootCollapsed)}>
+    <div className={cx(css.root, wide === false && css.rootCollapsed)}>
       <Menu
         open={open}
         side="top"
@@ -196,7 +196,7 @@ export function GiteeAccountLauncher({
                 <IconUserOutlineRegular size={14} />
               )}
             </span>
-            {wide ? <span className={css.label}>{displayName}</span> : null}
+            {wide !== false ? <span className={css.label}>{displayName}</span> : null}
           </button>
         )}
         items={items}

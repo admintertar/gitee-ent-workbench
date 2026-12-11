@@ -5,9 +5,11 @@
 - [`host/`](host/README.md) 提供可恢复的 OAuth 会话、Gitee 页面数据 API、MCP 企业令牌配置和 `gitee-ent-workbench` MCP Server 注册。
 - [`web/`](web/README.md) 提供企业/项目流程、DSH Workspace 绑定、三栏工作台和会话联动，并调用 Host API。
 - [`docs/web-flow-and-host-api.md`](docs/web-flow-and-host-api.md) 记录产品流程和 Host API 契约。
+- [`docs/sidebar-slot-design.md`](docs/sidebar-slot-design.md) 记录 Gitee 工作台如何组合 DSH 原生左侧栏插槽。
+- [`docs/sidebar-slot-implementation-plan.md`](docs/sidebar-slot-implementation-plan.md) 记录左侧栏插槽改造步骤和验证方式。
 - [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
 
-该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏，通过 sidebar 插槽加入 Gitee 项目概览、代码仓库和知识库面板，并替换 Workspace 浏览区显示工作项列表。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
 
 ## 本机启动
 

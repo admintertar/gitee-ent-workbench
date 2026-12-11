@@ -4,6 +4,13 @@ export const NS = 'giteeWorkbench' as const
 export const zh = {
   panel: 'Gitee 工作台',
   brandSubtitle: 'Gitee 企业项目 × 本地 DSH 执行台',
+  panelOverview: '项目概览',
+  panelRepositories: '代码仓库',
+  panelKnowledge: '知识库',
+  repositoriesEmpty: '当前项目暂未关联代码仓库。',
+  repositoryPrivate: '私有',
+  repositoriesLocalPath: '本地路径',
+  knowledgePlaceholder: '知识库浏览将在后续版本接入。',
   loadingStatus: '正在检查 Gitee 授权与工作台状态…',
   loadingRecover: '正在恢复最近打开的企业项目…',
   oauthTitle: '连接 Gitee 企业工作台',
@@ -104,7 +111,7 @@ export const zh = {
   rightCardMcpMissing: '尚未配置企业 MCP 令牌，配置后 Agent 即可直接操作项目工作项与知识库。',
   backToProjects: '返回项目列表',
   cancel: '取消',
-  accountSettings: '设置',
+  accountSettings: 'Gitee 设置',
   giteeAccountSettingsTitle: 'Gitee账号与设置',
   giteeAccountConnected: '已连接',
   giteeAccountDisconnected: '尚未登录 Gitee',
@@ -120,6 +127,9 @@ export const zh = {
   accountLogout: '退出登录',
   accountGuest: '设置与账号',
   accountMenuAria: '账号与工作台菜单',
+  overviewDescription: '查看当前企业项目、代码仓库与本地执行目录。',
+  overviewRepositoriesSummary: '已关联 {count} 个代码仓库',
+  overviewSelectedWorkItem: '当前工作项上下文',
 } as const
 
 export type WorkbenchLocaleKey = keyof typeof zh
@@ -127,6 +137,13 @@ export type WorkbenchLocaleKey = keyof typeof zh
 export const en: Record<WorkbenchLocaleKey, string> = {
   panel: 'Gitee Workbench',
   brandSubtitle: 'Gitee Enterprise Projects × Local DSH Execution',
+  panelOverview: 'Project Overview',
+  panelRepositories: 'Repositories',
+  panelKnowledge: 'Knowledge Base',
+  repositoriesEmpty: 'No repositories are linked to this project yet.',
+  repositoryPrivate: 'Private',
+  repositoriesLocalPath: 'Local path',
+  knowledgePlaceholder: 'Knowledge base browsing will be available in a future release.',
   loadingStatus: 'Checking Gitee authorization and workbench status…',
   loadingRecover: 'Restoring your most recent enterprise project…',
   oauthTitle: 'Connect Gitee Enterprise Workbench',
@@ -227,7 +244,7 @@ export const en: Record<WorkbenchLocaleKey, string> = {
   rightCardMcpMissing: 'MCP token not configured yet. Configure it to enable Agent MCP tools for Gitee.',
   backToProjects: 'Back to Projects',
   cancel: 'Cancel',
-  accountSettings: 'Settings',
+  accountSettings: 'Gitee Settings',
   giteeAccountSettingsTitle: 'Gitee account and settings',
   giteeAccountConnected: 'Connected',
   giteeAccountDisconnected: 'Not signed in to Gitee',
@@ -243,4 +260,7 @@ export const en: Record<WorkbenchLocaleKey, string> = {
   accountLogout: 'Sign Out',
   accountGuest: 'Settings & Account',
   accountMenuAria: 'Account and workbench menu',
+  overviewDescription: 'View the current enterprise project, its repositories, and local execution directory.',
+  overviewRepositoriesSummary: '{count} linked repositories',
+  overviewSelectedWorkItem: 'Selected work item context',
 }
