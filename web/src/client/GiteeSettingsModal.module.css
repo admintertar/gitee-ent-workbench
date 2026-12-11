@@ -148,14 +148,17 @@
 }
 
 .giteeAccount {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   min-height: 100%;
-  padding: 28px 24px;
+  padding: 8px 0;
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
 }
 
 .giteeAccountTitle {
-  margin: 0 0 20px;
+  margin: 0 0 4px;
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
@@ -221,7 +224,7 @@
 }
 
 .giteeAccountDetails {
-  margin: 14px 0 0;
+  margin: -2px 0 0;
   padding: 14px 16px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-lg);
@@ -253,7 +256,6 @@
 }
 
 .giteeToken {
-  margin-top: 20px;
   padding: 16px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-lg);
