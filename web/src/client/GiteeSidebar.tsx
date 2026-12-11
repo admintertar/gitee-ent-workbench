@@ -3,14 +3,11 @@ import { useMemo } from 'react'
 import {
   Button,
   IconBranchOutlineRegular,
-  IconFolderOpenOutlineRegular,
   IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular,
   IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
-  IconShieldOutlineRegular,
   Input,
-  PathLabel,
   SegmentedTabs,
   Tag,
   Tooltip,
@@ -208,6 +205,27 @@ export function GiteeSidebar({
         <div className={css.brandLeft}>
           <GiteeIcon size={17} />
           <span className={css.brandTitle}>{t('panel')}</span>
+          {active ? (
+            <span className={css.projectContext} title={`${active.enterprise.name} / ${active.program.name}`}>
+              {active.enterprise.name} / {active.program.name}
+            </span>
+          ) : null}
+          {active ? (
+            <span className={css.brandStatus}>
+              <button
+                type="button"
+                className={css.statusButton}
+                aria-label={isRefreshing ? t('refreshing') : t('refreshData')}
+                title={isRefreshing ? t('refreshing') : t('refreshData')}
+                disabled={isRefreshing}
+                onClick={() => { void store.refreshActiveProject() }}
+              >
+                <Tag tone={isCached ? 'neutral' : 'success'}>
+                  {isCached ? t('cacheBadgeCached') : t('cacheBadgeLive')}
+                </Tag>
+              </button>
+            </span>
+          ) : null}
         </div>
         <button type="button" className={css.iconBtn} onClick={bridge.toggleSidebar} aria-label={t('panel')}>
           <IconPanelLeftOutlineRegular size={15} />
@@ -232,58 +250,6 @@ export function GiteeSidebar({
         </div>
       ) : (
         <>
-          <div className={css.projectBlock}>
-        <div className={css.enterpriseRow}>
-          <span className={css.enterpriseName}>{active.enterprise.name}</span>
-          <Tag tone={isCached ? 'neutral' : 'success'}>
-            {isCached ? t('cacheBadgeCached') : t('cacheBadgeLive')}
-          </Tag>
-        </div>
-        <h1 className={css.projectName}>{active.program.name}</h1>
-        <button
-          type="button"
-          className={css.pathBtn}
-          title={active.binding.localRootPath}
-          onClick={store.goToDirectoryRebind}
-        >
-          <IconFolderOpenOutlineRegular size={12} />
-          <PathLabel path={active.binding.localRootPath} />
-        </button>
-      </div>
-
-      <div className={css.section}>
-        <div className={css.sectionHead}>
-          <span className={css.sectionLabel}>{t('navQuickActions')}</span>
-          <button
-            type="button"
-            className={css.handoffLink}
-            disabled={isRefreshing}
-            onClick={() => { void store.refreshActiveProject() }}
-          >
-            {isRefreshing ? t('refreshing') : t('refreshData')}
-          </button>
-        </div>
-        <div className={css.quickGrid}>
-          <button
-            type="button"
-            className={cx(css.quickBtn, css.quickBtnFull)}
-            disabled={snap.busyAction === 'launch-session'}
-            onClick={() => { void store.launchWorkItemSession(undefined) }}
-          >
-            <IconNewChatOutlineRegular size={13} />
-            <span>{t('navNewSession')}</span>
-          </button>
-          <button type="button" className={css.quickBtn} onClick={store.goToDirectoryRebind}>
-            <IconFolderOpenOutlineRegular size={13} />
-            <span>{t('navSwitchDirectory')}</span>
-          </button>
-          <button type="button" className={css.quickBtn} onClick={() => { store.setTokenModalOpen(true) }}>
-            <IconShieldOutlineRegular size={13} />
-            <span>{t('navMcpSettings')}</span>
-          </button>
-        </div>
-      </div>
-
       <div className={css.section}>
         <div className={css.sectionHead}>
           <span className={css.sectionLabel}>{`${t('navRepositories')} (${repositories.length})`}</span>
