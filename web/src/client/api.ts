@@ -101,7 +101,7 @@ export interface WorkbenchApiClient {
   listIssues(
     enterpriseId: number,
     programId: number,
-    options?: { page?: number; perPage?: number; refresh?: boolean },
+    options?: { page?: number; perPage?: number; refresh?: boolean; search?: string },
   ): Promise<IssuePageSnapshot>
 }
 
@@ -150,7 +150,9 @@ export function createWorkbenchApi(): WorkbenchApiClient {
         per_page: String(options.perPage ?? 50),
       })
       if (options.refresh) query.set('refresh', 'true')
-      const data = await requestJson<{ issues: unknown; page: number; perPage: number; loadedAt: string; cached: boolean }>(
+      const search = options.search?.trim()
+      if (search) query.set('search', search)
+      const data = await requestJson<{ issues: unknown; page: number; perPage: number; hasMore: boolean; loadedAt: string; cached: boolean }>(
         `/enterprises/${enterpriseId}/programs/${programId}/issues?${query}`,
       )
       return normalizeIssuePage(data)

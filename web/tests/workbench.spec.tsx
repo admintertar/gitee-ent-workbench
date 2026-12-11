@@ -217,6 +217,22 @@ describe('gitee-ent-workbench-web', () => {
     await expect(api.listPrograms(11)).rejects.toMatchObject({ code: 'mcp-token-invalid', kind: 'mcp-token-required' })
   })
 
+  it('sends work item search terms to the Gitee-backed paginated endpoint', async () => {
+    const fetchMock = vi.fn(async () => makeJsonResponse({
+      issues: [],
+      page: 1,
+      perPage: 50,
+      hasMore: false,
+      loadedAt: '2026-12-11T05:31:00.000Z',
+      cached: false,
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await createWorkbenchApi().listIssues(11, 22, { page: 1, perPage: 50, search: 'REQ-44' })
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=50&search=REQ-44')
+  })
+
   it('walks through OAuth -> Enterprise -> MCP Token -> Program -> Directory Binding and switches AppFrame cleanly', async () => {
     let connected = false
     let mcpConfigured = false
@@ -265,6 +281,7 @@ describe('gitee-ent-workbench-web', () => {
           ],
           page: 1,
           perPage: 50,
+          hasMore: false,
           loadedAt: '2026-12-11T05:30:00.000Z',
           cached: false,
         })
@@ -405,6 +422,7 @@ describe('gitee-ent-workbench-web', () => {
           ],
           page: 1,
           perPage: 50,
+          hasMore: false,
           loadedAt: '2026-12-11T05:31:00.000Z',
           cached: !url.includes('refresh=true'),
         })
@@ -438,7 +456,8 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.getByText('Acme Corp / Unified Platform')).toBeTruthy()
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
-    expect(screen.getByText('Earlier API Debug')).toBeTruthy()
+    expect(screen.queryByText('Earlier API Debug')).toBeNull()
+    expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
 
     // Clicking the cache status refreshes the project data.
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
@@ -702,6 +721,7 @@ describe('gitee-ent-workbench-web', () => {
           issues: [],
           page: 1,
           perPage: 50,
+          hasMore: false,
           loadedAt: '2026-12-11T05:31:00.000Z',
           cached: false,
         })

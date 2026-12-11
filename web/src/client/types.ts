@@ -71,6 +71,7 @@ export interface IssuePageSnapshot {
   readonly issues: readonly WorkItemSummary[]
   readonly page: number
   readonly perPage: number
+  readonly hasMore: boolean
   readonly totalCount?: number | undefined
   readonly loadedAt: string
   readonly cached: boolean

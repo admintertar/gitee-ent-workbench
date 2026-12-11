@@ -230,6 +230,7 @@ export function normalizeIssuePage(payload: {
   issues: unknown
   page: number
   perPage: number
+  hasMore: boolean
   loadedAt: string
   cached: boolean
 }): IssuePageSnapshot {
@@ -238,6 +239,7 @@ export function normalizeIssuePage(payload: {
     issues,
     page: payload.page,
     perPage: payload.perPage,
+    hasMore: payload.hasMore,
     ...(totalCount === undefined ? {} : { totalCount }),
     loadedAt: payload.loadedAt,
     cached: payload.cached,

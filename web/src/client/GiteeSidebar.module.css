@@ -269,57 +269,6 @@
   }
 }
 
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 12px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.sessionSection {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px 10px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-  max-height: 148px;
-  overflow-y: auto;
-}
-
-.sessionBtn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 8px;
-  border-radius: var(--dsw-radius-xs);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  line-height: 17px;
-  cursor: pointer;
-  text-align: left;
-}
-
-.sessionBtn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .sessionBtn:hover {
-    background: var(--dsw-alias-card-fill-hover);
-  }
-}
-
 .stepper {
   display: flex;
   flex-direction: column;

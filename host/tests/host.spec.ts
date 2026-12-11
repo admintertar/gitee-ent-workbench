@@ -278,10 +278,16 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(fixture.requests.filter(record => record.url.pathname.includes('/programs/22'))).toHaveLength(projectFetchCount + 2)
 
       const issueUrl = `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=50`
-      const issueList = await requestJson<{ issues: Array<{ ident: string }>; cached: boolean; page: number }>(
+      const issueList = await requestJson<{ issues: Array<{ ident: string }>; cached: boolean; page: number; hasMore: boolean }>(
         issueUrl, { headers: { cookie: sessionCookie } },
       )
-      expect(issueList.value).toMatchObject({ issues: [{ ident: 'REQ-44' }], cached: false, page: 1 })
+      expect(issueList.value).toMatchObject({ issues: [{ ident: 'REQ-44' }], cached: false, page: 1, hasMore: false })
+      const searchedIssues = await requestJson<{ issues: Array<{ ident: string }>; hasMore: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=50&search=REQ-44`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(searchedIssues.value).toMatchObject({ issues: [{ ident: 'REQ-44' }], hasMore: false })
+      expect(fixture.requests.at(-1)?.url.searchParams.get('search')).toBe('REQ-44')
       const cachedIssues = await requestJson<{ cached: boolean }>(issueUrl, { headers: { cookie: sessionCookie } })
       expect(cachedIssues.value.cached).toBe(true)
 
@@ -377,6 +383,7 @@ describe('Gitee Enterprise workbench Host', () => {
         issues: [{ id: 45, ident: 'REQ-45', title: 'Refreshed requirement' }],
         page: 1,
         perPage: 50,
+        hasMore: false,
         loadedAt: expect.any(String),
         cached: true,
       })

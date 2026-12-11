@@ -83,6 +83,7 @@ interface IssuePageData {
   readonly issues: unknown
   readonly page: number
   readonly perPage: number
+  readonly hasMore: boolean
   readonly loadedAt: string
 }
 
@@ -275,6 +276,16 @@ function parsePage(value: string | null, fallback: number, maximum: number): num
   if (value === null || !/^\d+$/.test(value)) return fallback
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, maximum) : fallback
+}
+
+function listLength(payload: unknown): number {
+  if (Array.isArray(payload)) return payload.length
+  if (typeof payload !== 'object' || payload === null) return 0
+  const record = payload as Record<string, unknown>
+  if (Array.isArray(record.data)) return record.data.length
+  if (Array.isArray(record.items)) return record.items.length
+  if (Array.isArray(record.results)) return record.results.length
+  return 0
 }
 
 function pathSegments(pathname: string): string[] | undefined {
@@ -826,7 +837,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           if (credential === undefined) return
           const page = parsePage(requestUrl.searchParams.get('page'), 1, Number.MAX_SAFE_INTEGER)
           const perPage = parsePage(requestUrl.searchParams.get('per_page'), 50, 100)
-          const key = `${enterpriseId}/${programId}/${page}/${perPage}`
+          const search = requestUrl.searchParams.get('search')?.trim() ?? ''
+          if (search.length > 100) {
+            sendError(response, 400, 'invalid-search', '工作项搜索词不能超过 100 个字符。')
+            return
+          }
+          const key = `${enterpriseId}/${programId}/${page}/${perPage}/${search}`
           const cached = issueCache.get(key)
           const forceRefresh = requestUrl.searchParams.get('refresh') === 'true'
           if (!forceRefresh && cached !== undefined && cached.expiresAt > Date.now()) {
@@ -836,11 +852,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const load = {}
           issueLoads.set(key, load)
           try {
+            const issueQuery = new URLSearchParams({ page: String(page), per_page: String(perPage) })
+            if (search) issueQuery.set('search', search)
             const issues = await mcpEnterpriseRead(
-              `/${enterpriseId}/programs/${programId}/issues?page=${page}&per_page=${perPage}`,
+              `/${enterpriseId}/programs/${programId}/issues?${issueQuery}`,
               credential.value,
             )
-            const value: IssuePageData = { issues, page, perPage, loadedAt: new Date().toISOString() }
+            const value: IssuePageData = {
+              issues,
+              page,
+              perPage,
+              hasMore: listLength(issues) >= perPage,
+              loadedAt: new Date().toISOString(),
+            }
             const isLatestLoad = issueLoads.get(key) === load
             if (isLatestLoad && credentialRevision === credential.revision) {
               issueCache.set(key, { value, expiresAt: Date.now() + config.projectCacheTtlMs })

@@ -145,6 +145,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   const listeners = new Set<() => void>()
   let disposed = false
   let refreshTimer: number | undefined
+  let issueQueryRevision = 0
 
   const syncFrameMode = (phase: WorkbenchPhase): void => {
     try {
@@ -306,7 +307,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     try {
       const [proj, issues] = await Promise.all([
         bridge.api.loadProject(enterprise.id, program.id, { refresh }),
-        bridge.api.listIssues(enterprise.id, program.id, { page, perPage: DEFAULT_ISSUES_PER_PAGE, refresh }),
+        bridge.api.listIssues(enterprise.id, program.id, {
+          page,
+          perPage: DEFAULT_ISSUES_PER_PAGE,
+          refresh,
+          search: state.issueQuery,
+        }),
       ])
       if (disposed) return
 
@@ -491,7 +497,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
             state.activeProject.enterprise,
             state.activeProject.program,
             state.activeProject.binding,
-            { page: state.issuesPageNumber, refresh: true, mode: 'open' },
+            { page: 1, refresh: true, mode: 'open' },
           )
         }
         return true
@@ -591,28 +597,61 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       state.activeProject.enterprise,
       state.activeProject.program,
       state.activeProject.binding,
-      { page: state.issuesPageNumber, refresh: true, mode: 'open' },
+      { page: 1, refresh: true, mode: 'open' },
     )
   }
 
-  const changeIssuePage = async (nextPage: number): Promise<void> => {
-    if (state.activeProject === undefined || nextPage < 1) return
-    patchState({ busyAction: 'issues-page', error: undefined })
+  const searchIssues = async (search: string): Promise<void> => {
+    const active = state.activeProject
+    const revision = issueQueryRevision
+    if (active === undefined) return
+    patchState({ busyAction: 'issues-search', error: undefined })
     try {
       const pageData = await bridge.api.listIssues(
-        state.activeProject.enterprise.id,
-        state.activeProject.program.id,
-        { page: nextPage, perPage: DEFAULT_ISSUES_PER_PAGE },
+        active.enterprise.id,
+        active.program.id,
+        { page: 1, perPage: DEFAULT_ISSUES_PER_PAGE, search },
       )
-      if (disposed) return
+      if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
       patchState({
         issuePage: pageData,
-        issuesPageNumber: nextPage,
+        issuesPageNumber: 1,
         selectedWorkItemId: pageData.issues[0]?.id,
         busyAction: null,
       })
     } catch (err) {
-      if (disposed) return
+      if (disposed || revision !== issueQueryRevision) return
+      patchState({ error: toWorkbenchFailure(err), busyAction: null })
+    }
+  }
+
+  const loadMoreIssues = async (): Promise<void> => {
+    const active = state.activeProject
+    const currentPage = state.issuePage
+    if (active === undefined || currentPage === undefined || !currentPage.hasMore
+      || state.busyAction === 'issues-page' || state.busyAction === 'issues-search') return
+    const revision = issueQueryRevision
+    const nextPage = state.issuesPageNumber + 1
+    patchState({ busyAction: 'issues-page', error: undefined })
+    try {
+      const pageData = await bridge.api.listIssues(
+        active.enterprise.id,
+        active.program.id,
+        { page: nextPage, perPage: DEFAULT_ISSUES_PER_PAGE, search: state.issueQuery },
+      )
+      if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
+      const existing = state.issuePage?.issues ?? []
+      const knownIds = new Set(existing.map(issue => issue.id))
+      patchState({
+        issuePage: {
+          ...pageData,
+          issues: [...existing, ...pageData.issues.filter(issue => !knownIds.has(issue.id))],
+        },
+        issuesPageNumber: nextPage,
+        busyAction: null,
+      })
+    } catch (err) {
+      if (disposed || revision !== issueQueryRevision) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })
     }
   }
@@ -717,7 +756,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     loadProgramsList,
     loadMenuChoices,
     refreshActiveProject,
-    changeIssuePage,
+    searchIssues,
+    loadMoreIssues,
     launchWorkItemSession,
     openExistingSession,
     goToDirectoryRebind,
@@ -726,7 +766,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     goToMcpStep,
     setProgramSearch: (programSearch: string) => { patchState({ programSearch }) },
     setCategoryFilter: (categoryFilter: WorkItemFilter) => { patchState({ categoryFilter }) },
-    setIssueQuery: (issueQuery: string) => { patchState({ issueQuery }) },
+    setIssueQuery: (issueQuery: string) => {
+      issueQueryRevision += 1
+      patchState({ issueQuery, issuePage: undefined, issuesPageNumber: 0, busyAction: null, error: undefined })
+    },
     setSelectedWorkItemId: (selectedWorkItemId: string | number | undefined) => { patchState({ selectedWorkItemId }) },
     setTokenModalOpen: (tokenModalOpen: boolean) => { patchState({ tokenModalOpen }) },
     setSettingsModalOpen: (settingsModalOpen: boolean) => { patchState({ settingsModalOpen }) },

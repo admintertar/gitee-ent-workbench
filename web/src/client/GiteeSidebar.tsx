@@ -1,7 +1,6 @@
 /** Full-replacement left sidebar for Gitee Enterprise Workbench inside DSH AppFrame. */
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
-  Button,
   IconBranchOutlineRegular,
   IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular,
@@ -21,8 +20,6 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { cx } from './cx.ts'
 import { GiteeAccountLauncher } from './GiteeAccountLauncher.tsx'
 import { GiteeIcon } from './GiteeIcon.tsx'
@@ -85,31 +82,16 @@ export function GiteeSidebar({
   store,
   bridge,
   t,
-  useWorkspaces,
-  useSessions,
 }: GiteeSidebarProps) {
   const snap = useWorkbenchSnapshot(store)
-  const workspaceSnapshot = useWorkspaces(state => state)
-  const sessionSnapshot = useSessions(state => state)
-
-  const boundWorkspace = useMemo(() => {
-    const active = snap.activeProject
-    if (!active) return undefined
-    return workspaceSnapshot.items.find(
-      item => item.workspaceId === active.binding.workspaceId || item.path === active.binding.localRootPath,
-    )
-  }, [snap.activeProject, workspaceSnapshot.items])
-
-  const linkedSessions = useMemo(() => {
-    if (!boundWorkspace) return []
-    const archived = new Set(workspaceSnapshot.archivedSessionIds)
-    return boundWorkspace.sessionIds
-      .filter(id => !archived.has(id))
-      .map(id => sessionSnapshot.byId[id])
-      .filter((summary): summary is NonNullable<typeof summary> => summary !== undefined && !summary.blank)
-  }, [boundWorkspace, sessionSnapshot.byId, workspaceSnapshot.archivedSessionIds])
+  const active = snap.phase === 'workbench' ? snap.activeProject : undefined
+  const issueListRef = useRef<HTMLUListElement>(null)
+  const searchTimerRef = useRef<number | undefined>(undefined)
 
   const issues = snap.issuePage?.issues ?? []
+  const hasMorePages = snap.issuePage?.hasMore ?? false
+  const isLoadingIssues = snap.busyAction === 'issues-page' || snap.busyAction === 'issues-search'
+  const isRefreshing = snap.busyAction === 'refresh' || isLoadingIssues
   const counts = useMemo(() => {
     let requirement = 0
     let task = 0
@@ -123,22 +105,40 @@ export function GiteeSidebar({
   }, [issues])
 
   const filteredIssues = useMemo(() => {
-    const query = snap.issueQuery.trim().toLowerCase()
     return issues.filter((item) => {
       if (snap.categoryFilter !== 'all' && item.category !== snap.categoryFilter) return false
-      if (!query) return true
-      return (
-        item.title.toLowerCase().includes(query)
-        || item.ident.toLowerCase().includes(query)
-        || item.stateName.toLowerCase().includes(query)
-      )
+      return true
     })
-  }, [issues, snap.categoryFilter, snap.issueQuery])
+  }, [issues, snap.categoryFilter])
 
   const selectedId = useMemo(
     () => (filteredIssues.find(item => item.id === snap.selectedWorkItemId) ?? filteredIssues[0])?.id,
     [filteredIssues, snap.selectedWorkItemId],
   )
+
+  useEffect(() => {
+    if (!active || snap.phase !== 'workbench') return
+    if (searchTimerRef.current !== undefined) window.clearTimeout(searchTimerRef.current)
+    const query = snap.issueQuery.trim()
+    if (!query && snap.issuePage !== undefined) return
+    searchTimerRef.current = window.setTimeout(() => { void store.searchIssues(query) }, query ? 300 : 0)
+    return () => {
+      if (searchTimerRef.current !== undefined) window.clearTimeout(searchTimerRef.current)
+    }
+  }, [active?.program.id, snap.issueQuery, snap.phase, store])
+
+  useEffect(() => {
+    const list = issueListRef.current
+    if (!list) return
+    const loadAtScrollEnd = () => {
+      if (list.scrollHeight <= list.clientHeight) return
+      const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 120
+      if (nearEnd && hasMorePages && !isRefreshing) void store.loadMoreIssues()
+    }
+    list.addEventListener('scroll', loadAtScrollEnd)
+    loadAtScrollEnd()
+    return () => list.removeEventListener('scroll', loadAtScrollEnd)
+  }, [filteredIssues.length, issues.length, hasMorePages, isRefreshing, store])
 
   if (collapsed && !drawer) {
     return (
@@ -180,11 +180,8 @@ export function GiteeSidebar({
     )
   }
 
-  const active = snap.phase === 'workbench' ? snap.activeProject : undefined
   const repositories = snap.projectData?.repositories ?? []
-  const isRefreshing = snap.busyAction === 'refresh' || snap.busyAction === 'issues-page'
   const isCached = Boolean(snap.issuePage?.cached ?? snap.projectData?.cached)
-  const hasMorePages = issues.length >= (snap.issuePage?.perPage ?? 50)
   const tabs: [SegmentedTab<WorkItemFilter>, ...SegmentedTab<WorkItemFilter>[]] = [
     { value: 'all', label: `${t('filterAll')}(${counts.all})`, id: 'gw-side-all', panelId: 'gw-side-items' },
     { value: 'requirement', label: `${t('filterRequirement')}(${counts.requirement})`, id: 'gw-side-req', panelId: 'gw-side-items' },
@@ -271,7 +268,7 @@ export function GiteeSidebar({
       <div className={css.workItemsHeader}>
         <div className={css.sectionHead}>
           <span className={css.sectionLabel}>{t('navWorkItems')}</span>
-          <span className={css.mutedText}>{`${filteredIssues.length}/${issues.length}`}</span>
+          <span className={css.mutedText}>{snap.issueQuery.trim() ? `${filteredIssues.length}` : `${filteredIssues.length}/${issues.length}`}</span>
         </div>
         <SegmentedTabs
           size="sm"
@@ -285,11 +282,16 @@ export function GiteeSidebar({
           value={snap.issueQuery}
           onChange={event => { store.setIssueQuery(event.target.value) }}
           placeholder={t('searchWorkItems')}
+          aria-label={t('searchWorkItems')}
         />
       </div>
 
-      <ul id="gw-side-items" className={css.workItemList} role="listbox" aria-label={t('navWorkItems')}>
-        {filteredIssues.length === 0 ? (
+      <ul ref={issueListRef} id="gw-side-items" className={css.workItemList} role="listbox" aria-label={t('navWorkItems')}>
+        {snap.busyAction === 'issues-search' && filteredIssues.length === 0 ? (
+          <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }} role="status">
+            {t('searchingWorkItems')}
+          </li>
+        ) : filteredIssues.length === 0 ? (
           <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }}>
             {t('workItemsEmpty')}
           </li>
@@ -335,43 +337,12 @@ export function GiteeSidebar({
             )
           })
         )}
+        {isLoadingIssues ? (
+          <li className={css.mutedText} style={{ padding: '12px 8px', textAlign: 'center' }} role="status">
+            {snap.busyAction === 'issues-search' ? t('searchingWorkItems') : t('loadingMoreWorkItems')}
+          </li>
+        ) : null}
       </ul>
-
-      <div className={css.pagination}>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={snap.issuesPageNumber <= 1 || isRefreshing}
-          onClick={() => { void store.changeIssuePage(snap.issuesPageNumber - 1) }}
-        >
-          {t('pagePrev')}
-        </Button>
-        <span>{t('pageLabel', { page: snap.issuesPageNumber })}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!hasMorePages || isRefreshing}
-          onClick={() => { void store.changeIssuePage(snap.issuesPageNumber + 1) }}
-        >
-          {t('pageNext')}
-        </Button>
-      </div>
-
-      {linkedSessions.length > 0 ? (
-        <div className={css.sessionSection}>
-          <span className={css.sectionLabel}>{t('localSessionsTitle')}</span>
-          {linkedSessions.slice(0, 6).map(session => (
-            <button
-              key={session.id}
-              type="button"
-              className={css.sessionBtn}
-              onClick={() => { store.openExistingSession(session.id) }}
-            >
-              <span>{session.title || session.id}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
         </>
       )}
 
