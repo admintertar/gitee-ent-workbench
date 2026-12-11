@@ -73,14 +73,41 @@ export function GiteeAccountLauncher({
     if (id === 'settings') {
       triggerRef.current?.focus()
       store.setSettingsModalOpen(true)
-    } else if (id === 'switch-program') {
-      void store.goToPrograms()
-    } else if (id === 'switch-enterprise') {
-      void store.goToEnterprises()
     } else if (id === 'logout') {
       void store.logout()
     }
   }, [store])
+
+  const projectChoices = snap.programs.length > 0 && snap.menuChoiceEnterpriseId === (snap.selectedEnterprise?.id ?? snap.activeProject?.enterprise.id)
+    ? snap.programs.map(program => {
+      const current = program.id === (snap.pendingProgram?.id ?? snap.activeProject?.program.id)
+      return {
+        id: `program:${program.id}`,
+        label: current ? `${program.name} · ${t('accountCurrentProject')}` : program.name,
+      }
+    })
+    : [{
+      id: 'programs-empty',
+      label: snap.menuChoicesLoading
+        ? t('accountChoicesLoading')
+        : snap.menuChoicesError ? t('accountChoicesFailed') : t('accountProjectsEmpty'),
+      disabled: true,
+    }]
+  const currentEnterpriseId = snap.selectedEnterprise?.id ?? snap.activeProject?.enterprise.id
+  const enterpriseChoices = snap.enterprises.length > 0
+    ? snap.enterprises.map(enterprise => ({
+      id: `enterprise:${enterprise.id}`,
+      label: enterprise.id === currentEnterpriseId
+        ? `${enterprise.name} · ${t('accountCurrentEnterprise')}`
+        : enterprise.name,
+    }))
+    : [{
+      id: 'enterprises-empty',
+      label: snap.menuChoicesLoading
+        ? t('accountChoicesLoading')
+        : snap.menuChoicesError ? t('accountChoicesFailed') : t('accountEnterprisesEmpty'),
+      disabled: true,
+    }]
 
   const items: MenuEntry[] = [
     {
@@ -96,12 +123,16 @@ export function GiteeAccountLauncher({
           label: t('accountSwitchProject'),
           icon: <IconBranchOutlineRegular size={14} />,
           disabled: snap.busyAction !== null,
+          submenu: projectChoices,
+          onSubmenuOpen: () => { void store.loadMenuChoices('programs') },
         },
         {
           id: 'switch-enterprise',
           label: t('accountSwitchEnterprise'),
           icon: <IconWorkspaceTreeOutlineRegular size={14} />,
           disabled: snap.busyAction !== null,
+          submenu: enterpriseChoices,
+          onSubmenuOpen: () => { void store.loadMenuChoices('enterprises') },
         },
         {
           id: 'logout',
@@ -112,6 +143,22 @@ export function GiteeAccountLauncher({
       ]
       : []),
   ]
+
+  const selectChoice = (id: string): void => {
+    if (id.startsWith('program:')) {
+      const program = snap.programs.find(choice => `program:${choice.id}` === id)
+      if (program !== undefined) {
+        setOpen(false)
+        void store.chooseProgram(program)
+      }
+    } else if (id.startsWith('enterprise:')) {
+      const enterprise = snap.enterprises.find(choice => `enterprise:${choice.id}` === id)
+      if (enterprise !== undefined) {
+        setOpen(false)
+        void store.chooseEnterprise(enterprise)
+      }
+    }
+  }
 
   return (
     <div className={cx(css.root, !wide && css.rootCollapsed)}>
@@ -154,7 +201,10 @@ export function GiteeAccountLauncher({
         )}
         items={items}
         onClose={closeMenu}
-        onSelect={selectMenuItem}
+        onSelect={id => {
+          if (id.startsWith('program:') || id.startsWith('enterprise:')) selectChoice(id)
+          else selectMenuItem(id)
+        }}
       />
     </div>
   )

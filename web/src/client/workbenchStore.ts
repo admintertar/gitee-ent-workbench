@@ -74,6 +74,9 @@ export interface WorkbenchSnapshot {
   readonly enterprises: readonly EnterpriseSummary[]
   readonly selectedEnterprise: EnterpriseSummary | undefined
   readonly programs: readonly ProgramSummary[]
+  readonly menuChoicesLoading: boolean
+  readonly menuChoicesError: boolean
+  readonly menuChoiceEnterpriseId: number | undefined
   readonly programSearch: string
   readonly pendingProgram: ProgramSummary | undefined
   readonly mcpReturnTarget: 'programs' | 'recover'
@@ -119,6 +122,9 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     enterprises: [],
     selectedEnterprise: undefined,
     programs: [],
+    menuChoicesLoading: false,
+    menuChoicesError: false,
+    menuChoiceEnterpriseId: undefined,
     programSearch: '',
     pendingProgram: undefined,
     mcpReturnTarget: 'programs',
@@ -231,6 +237,33 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         patchState({ error: failure, busyAction: null })
       }
     }
+  }
+
+  let menuChoiceRequest = 0
+
+  const loadMenuChoices = async (kind: 'enterprises' | 'programs'): Promise<void> => {
+    const request = ++menuChoiceRequest
+    const enterprise = state.selectedEnterprise ?? state.activeProject?.enterprise
+    patchState({ menuChoicesLoading: true, menuChoicesError: false })
+    const results = await Promise.allSettled([
+      kind === 'enterprises'
+        ? bridge.api.listEnterprises()
+        : Promise.resolve([] as readonly EnterpriseSummary[]),
+      kind === 'programs' && enterprise !== undefined
+        ? bridge.api.listPrograms(enterprise.id, { page: 1, perPage: 50 })
+        : Promise.resolve([] as readonly ProgramSummary[]),
+    ])
+    if (disposed) return
+    if (request !== menuChoiceRequest) return
+
+    const [enterpriseResult, programResult] = results
+    patchState({
+      ...(kind === 'enterprises' && enterpriseResult.status === 'fulfilled' ? { enterprises: enterpriseResult.value } : {}),
+      ...(kind === 'programs' && programResult.status === 'fulfilled' ? { programs: programResult.value } : {}),
+      menuChoicesLoading: false,
+      menuChoicesError: results.some(result => result.status === 'rejected'),
+      menuChoiceEnterpriseId: kind === 'programs' ? enterprise?.id : undefined,
+    })
   }
 
   const ensureWorkspaceSession = async (binding: LocalProjectBinding, forceStart = false): Promise<void> => {
@@ -682,6 +715,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     chooseProgram,
     bindDirectory,
     loadProgramsList,
+    loadMenuChoices,
     refreshActiveProject,
     changeIssuePage,
     launchWorkItemSession,

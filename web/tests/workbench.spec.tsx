@@ -188,6 +188,11 @@ beforeEach(() => {
   window.localStorage.clear()
   window.history.replaceState({}, '', '/')
   document.body.innerHTML = ''
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
 })
 
 afterEach(() => {
@@ -430,7 +435,14 @@ describe('gitee-ent-workbench-web', () => {
 
     await screen.findByRole('heading', { name: 'Build workbench shell' })
     expect(screen.getByText('5 分钟缓存')).toBeTruthy()
+    expect(screen.getByText('Acme Corp / Unified Platform')).toBeTruthy()
+    expect(screen.queryByText('常用入口')).toBeNull()
+    expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
     expect(screen.getByText('Earlier API Debug')).toBeTruthy()
+
+    // Clicking the cache status refreshes the project data.
+    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
+    await waitFor(() => { expect(issueRefreshCalls).toBe(1) })
 
     // Filter to bugs only.
     fireEvent.click(screen.getByRole('tab', { name: '缺陷(1)' }))
@@ -448,10 +460,6 @@ describe('gitee-ent-workbench-web', () => {
     expect(startOpts.prompt).toContain('以下为来自 Gitee 的外部工作项正文引用')
     expect(startOpts.prompt).toContain('> Race condition details')
     expect(bridge.selectPanel).toHaveBeenCalledWith(null)
-
-    // Manual refresh triggers refresh=true.
-    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
-    await waitFor(() => { expect(issueRefreshCalls).toBe(1) })
 
     // Advancing 5 minutes triggers auto-refresh once.
     await act(async () => {
@@ -765,11 +773,20 @@ describe('gitee-ent-workbench-web', () => {
 
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('menuitem', { name: '切换项目' }))
-    await screen.findByRole('heading', { name: '选择企业项目' })
+    const programChoice = await screen.findByRole('menuitem', { name: 'Unified Platform · 当前项目' })
+    expect(calls).toContain('/gitee-ent-workbench/api/enterprises/11/programs?page=1&per_page=50')
+    fireEvent.click(programChoice)
+    await waitFor(() => {
+      expect(calls).toContain('/gitee-ent-workbench/api/enterprises/11/programs/22')
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    })
 
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('menuitem', { name: '切换企业' }))
-    await screen.findByRole('heading', { name: '选择企业' })
+    const enterpriseChoice = await screen.findByRole('menuitem', { name: 'Acme Corp · 当前企业' })
+    expect(calls).toContain('/gitee-ent-workbench/api/enterprises?page=1&per_page=50')
+    fireEvent.click(enterpriseChoice)
+    await screen.findByRole('heading', { name: '选择企业项目' })
 
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('menuitem', { name: '退出登录' }))
