@@ -147,6 +147,170 @@
   overflow-y: auto;
 }
 
+.giteeAccount {
+  min-height: 100%;
+  padding: 28px 24px;
+  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+}
+
+.giteeAccountTitle {
+  margin: 0 0 20px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.giteeAccountProfile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.giteeAccountAvatar {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.giteeAccountAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.giteeAccountIdentity {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.giteeAccountIdentity strong {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.giteeAccountIdentity > span,
+.giteeAccountDetails dt {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.giteeAccountStatus {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.giteeAccountDetails {
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.giteeAccountDetails > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.giteeAccountDetails dt,
+.giteeAccountDetails dd {
+  margin: 0;
+}
+
+.giteeAccountDetails dd {
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+}
+
+.giteeAccountEmpty {
+  padding: 20px 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.giteeToken {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.giteeTokenHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.giteeTokenHeading h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.giteeTokenHeading > span {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.giteeTokenHeading > span[data-configured='true'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.giteeToken > p {
+  margin: 8px 0 14px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.giteeTokenForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.giteeTokenActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.giteeTokenError {
+  margin: 0 0 12px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .emptyOptions {
   padding: 24px 0;
   font-size: 13px;

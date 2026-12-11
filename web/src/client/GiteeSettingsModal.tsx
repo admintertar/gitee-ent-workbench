@@ -1,6 +1,7 @@
 /** Settings modal cloning DSH SettingsPanel chrome and mounting DSH `settings.section.view` pages. */
 import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  Button,
   IconAgentPresetOutlineMedium,
   IconArchiveOutlineMedium,
   IconCloseOutlineRegular,
@@ -9,6 +10,7 @@ import {
   IconRemoteConnectionOutlineMedium,
   IconSettingsOutlineMedium,
   IconUserOutlineMedium,
+  Input,
   useModalLayer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -16,7 +18,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { WorkbenchSlotInjected } from './GiteeSidebar.tsx'
 import { cx } from './cx.ts'
 import type { NS } from './locales.ts'
+import type { WorkbenchUser } from './types.ts'
 import { useWorkbenchSnapshot } from './workbenchStore.ts'
+import type { WorkbenchStore } from './workbenchStore.ts'
 import css from './GiteeSettingsModal.module.css'
 
 export interface SettingsSectionRow {
@@ -46,6 +50,93 @@ function navIcon(id: string) {
   return <IconSettingsOutlineMedium size={16} />
 }
 
+function GiteeAccountSection({
+  user,
+  store,
+  t,
+}: {
+  readonly user: WorkbenchUser | null
+  readonly store: WorkbenchStore
+  readonly t: PropsLocale<typeof NS>['t']
+}) {
+  const snap = useWorkbenchSnapshot(store)
+  const [token, setToken] = useState('')
+  const displayName = user?.name?.trim() || user?.login || t('accountGuest')
+  const avatarUrl = user?.avatarUrl
+  const busy = snap.busyAction === 'save-mcp' || snap.busyAction === 'delete-mcp'
+
+  const saveToken = async () => {
+    try {
+      if (await store.saveMcpToken(token, { modal: true })) setToken('')
+    } catch {
+      // The store publishes the localized request failure for this settings view.
+    }
+  }
+
+  const deleteToken = async () => {
+    try {
+      await store.deleteMcpToken()
+    } catch {
+      // The store publishes the localized request failure for this settings view.
+    }
+  }
+
+  return (
+    <section className={css.giteeAccount} aria-label={t('giteeAccountSettingsTitle')}>
+      <h2 className={css.giteeAccountTitle}>{t('giteeAccountSettingsTitle')}</h2>
+      {user ? (
+        <>
+          <div className={css.giteeAccountProfile}>
+            <span className={css.giteeAccountAvatar}>
+              {avatarUrl ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" /> : <IconUserOutlineMedium size={20} />}
+            </span>
+            <span className={css.giteeAccountIdentity}>
+              <strong>{displayName}</strong>
+              <span>@{user.login}</span>
+            </span>
+            <span className={css.giteeAccountStatus}>{t('giteeAccountConnected')}</span>
+          </div>
+          <dl className={css.giteeAccountDetails}>
+            <div><dt>{t('giteeAccountId')}</dt><dd>{user.id}</dd></div>
+          </dl>
+        </>
+      ) : (
+        <div className={css.giteeAccountEmpty}>{t('giteeAccountDisconnected')}</div>
+      )}
+      <section className={css.giteeToken} aria-label={t('mcpTitle')}>
+        <div className={css.giteeTokenHeading}>
+          <h3>{t('mcpTitle')}</h3>
+          <span data-configured={snap.mcpTokenConfigured}>
+            {snap.mcpTokenConfigured ? t('mcpConfiguredBadge') : t('mcpMissingBadge')}
+          </span>
+        </div>
+        <p>{t('mcpDesc')}</p>
+        {snap.error ? <div className={css.giteeTokenError} role="alert">{snap.error.message}</div> : null}
+        <div className={css.giteeTokenForm}>
+          <Input
+            type="password"
+            value={token}
+            onChange={event => { setToken(event.target.value) }}
+            placeholder={t('mcpInputPlaceholder')}
+            autoComplete="new-password"
+            spellCheck={false}
+          />
+          <div className={css.giteeTokenActions}>
+            {snap.mcpTokenConfigured ? (
+              <Button variant="ghost" disabled={busy} onClick={() => { void deleteToken() }}>
+                {t('mcpDeleteAction')}
+              </Button>
+            ) : null}
+            <Button variant="primary" disabled={busy || !token.trim()} onClick={() => { void saveToken() }}>
+              {busy && snap.busyAction === 'save-mcp' ? t('mcpSaving') : t('mcpSaveAction')}
+            </Button>
+          </div>
+        </div>
+      </section>
+    </section>
+  )
+}
+
 const EMPTY_SECTIONS: readonly SettingsSectionRow[] = []
 
 function SettingsDialogBody({
@@ -53,6 +144,7 @@ function SettingsDialogBody({
   activeId,
   onSelect,
   onClose,
+  account,
   renderFactorySlot,
   t,
 }: {
@@ -60,10 +152,17 @@ function SettingsDialogBody({
   readonly activeId: string | undefined
   readonly onSelect: (id: string) => void
   readonly onClose: () => void
+  readonly account: {
+    readonly user: WorkbenchUser | null
+    readonly store: WorkbenchStore
+  }
   readonly renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   readonly t: PropsLocale<typeof NS>['t']
 }) {
-  const active = rows.find(row => row.id === activeId)?.id ?? rows[0]?.id
+  const displayRows = rows
+    .filter(row => row.id !== 'plugins' && row.id !== 'remote-connection' && row.id !== 'market')
+    .map(row => row.id === 'account' ? { ...row, label: t('giteeAccountSettingsTitle') } : row)
+  const active = displayRows.find(row => row.id === activeId)?.id ?? displayRows[0]?.id
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   useModalLayer(panelRef, true, onClose)
@@ -85,7 +184,7 @@ function SettingsDialogBody({
         </div>
         <nav className={css.nav}>
           <div className={css.navList}>
-            {rows.map(row => (
+            {displayRows.map(row => (
               <button
                 key={row.id}
                 type="button"
@@ -108,7 +207,9 @@ function SettingsDialogBody({
           </button>
         </div>
         <div className={css.options}>
-          {active !== undefined
+          {active === 'account'
+            ? <GiteeAccountSection user={account.user} store={account.store} t={t} />
+            : active !== undefined
             ? renderFactorySlot('settings.section.view', { id: active, close: onClose }, {
               fallback: <div className={css.emptyOptions}>{t('accountSettings')}</div>,
             })
@@ -154,6 +255,7 @@ export function GiteeSettingsModal({
         activeId={selectedId}
         onSelect={setSelectedId}
         onClose={handleClose}
+        account={{ user: snap.user, store }}
         renderFactorySlot={renderFactorySlot}
         t={t}
       />

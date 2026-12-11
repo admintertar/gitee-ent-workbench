@@ -713,8 +713,12 @@ describe('gitee-ent-workbench-web', () => {
 
     const renderedSettingsViews: Array<{ id: string }> = []
     const sections = [
+      { id: 'account', order: -10, label: '账号与余额' },
       { id: 'general', order: 0, label: '通用设置' },
       { id: 'models', order: 10, label: '模型' },
+      { id: 'plugins', order: 15, label: '插件管理' },
+      { id: 'remote-connection', order: 25, label: '远程连接' },
+      { id: 'market', order: 30, label: '插件市场' },
     ]
     const bridge = makeBridge({
       settingsSections: {
@@ -740,8 +744,20 @@ describe('gitee-ent-workbench-web', () => {
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('menuitem', { name: /设置/ }))
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: 'Gitee账号与设置' })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: '账号与余额' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '插件管理' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '远程连接' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '插件市场' })).toBeNull()
+    expect(within(dialog).getByText('@rose')).toBeTruthy()
+    expect(within(dialog).getByText('Gitee 用户 ID')).toBeTruthy()
+    expect(within(dialog).getByRole('heading', { name: 'Gitee账号与设置' })).toBeTruthy()
+    expect(within(dialog).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: '清除已保存令牌' })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: '退出登录' })).toBeNull()
     expect(within(dialog).getByRole('button', { name: '通用设置' })).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: '模型' })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: '通用设置' }))
     expect(renderedSettingsViews[0]?.id).toBe('general')
     fireEvent.click(within(dialog).getByRole('button', { name: '模型' }))
     await within(dialog).findByText('section:models')
