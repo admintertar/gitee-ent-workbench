@@ -20,8 +20,8 @@ import {
   REPOSITORIES_PANEL_ID,
   RepositoriesPanelIcon,
 } from './GiteeMainPanels.tsx'
-import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeRightbar } from './GiteeRightbar.tsx'
+import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeSettingsModal, type SettingsSectionRow, type SettingsSectionsSource } from './GiteeSettingsModal.tsx'
 import { GiteeSidebar, type WorkbenchSlotInjected } from './GiteeSidebar.tsx'
 import { GiteeBrandMark, GiteeBrandName, GiteeFooterAction } from './GiteeSidebarSlots.tsx'
@@ -111,8 +111,6 @@ export function apply(ctx: Context): void {
   const store = createWorkbenchStore(bridge)
   const slotInjected: WorkbenchSlotInjected = { store, bridge }
   const t = ctx.locale.bind(NS)
-  const RepositoryCount = createRepositoryCount(store)
-
   ctx.effect(() => () => store.dispose(), 'gitee-ent-workbench-web: store')
   void store.bootstrap()
 
@@ -133,18 +131,90 @@ export function apply(ctx: Context): void {
     return dispose
   })
 
-  ctx.slots.inject('main', () => ctx.slots.register({
-    name: 'main',
-    key: REPOSITORIES_PANEL_ID,
+  /** Reconcile project navigation inside the live DSH main-panel declaration. */
+  ctx.slots.inject('main', function* () {
+    const projectPanelDisposers: Array<() => void> = []
+    const projectPanelInjectionDisposers: Array<() => void> = []
+    let panelsRegistered = false
+
+    const clearProjectPanels = (): void => {
+      for (const dispose of projectPanelDisposers.splice(0).reverse()) dispose()
+      for (const dispose of projectPanelInjectionDisposers.splice(0).reverse()) dispose()
+      panelsRegistered = false
+    }
+
+    const registerProjectPanels = (): void => {
+      if (panelsRegistered) return
+
+      const RepositoryCount = createRepositoryCount(store)
+      const mainRegistrations = [
+        () => ctx.slots.register({
+          name: 'main',
+          key: REPOSITORIES_PANEL_ID,
+          locale: NS,
+          inject: () => slotInjected,
+        }, GiteeRepositoriesPage),
+        () => ctx.slots.register({
+          name: 'main',
+          key: KNOWLEDGE_PANEL_ID,
+          locale: NS,
+        }, GiteeKnowledgePage),
+      ]
+
+      try {
+        for (const register of mainRegistrations) projectPanelDisposers.push(register())
+        projectPanelInjectionDisposers.push(ctx.slots.inject('sidebar.panellist', function* () {
+          yield ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: REPOSITORIES_PANEL_ID,
+            label: createPanelLabel(t, 'panelRepositories'),
+            order: 20,
+            locale: NS,
+            inject: () => slotInjected,
+          }, RepositoriesPanelIcon)
+          yield ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: KNOWLEDGE_PANEL_ID,
+            label: createPanelLabel(t, 'panelKnowledge'),
+            order: 30,
+            locale: NS,
+            inject: () => slotInjected,
+          }, KnowledgePanelIcon)
+        }))
+        projectPanelInjectionDisposers.push(ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+          name: 'sidebar.panellist.trailing',
+          id: REPOSITORIES_PANEL_ID,
+          inject: () => slotInjected,
+        }, RepositoryCount)))
+        panelsRegistered = true
+      } catch (error) {
+        clearProjectPanels()
+        throw error
+      }
+    }
+
+    const syncProjectPanels = (): void => {
+      if (store.getSnapshot().phase === 'workbench') registerProjectPanels()
+      else clearProjectPanels()
+    }
+    const unsubscribe = store.subscribe(syncProjectPanels)
+    syncProjectPanels()
+
+    yield () => {
+      unsubscribe()
+      clearProjectPanels()
+    }
+  })
+
+  /* Register the overview panel first so setup state has an active panel while other main entries await readiness. */
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: OVERVIEW_PANEL_ID,
+    label: createPanelLabel(t, 'panelOverview'),
+    order: 10,
     locale: NS,
     inject: () => slotInjected,
-  }, GiteeRepositoriesPage))
-
-  ctx.slots.inject('main', () => ctx.slots.register({
-    name: 'main',
-    key: KNOWLEDGE_PANEL_ID,
-    locale: NS,
-  }, GiteeKnowledgePage))
+  }, OverviewPanelIcon))
 
   ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
     name: 'sidebar.brand.mark',
@@ -158,33 +228,6 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: () => slotInjected,
   }, GiteeBrandName))
-
-  const panelEntries: readonly {
-    readonly id: string
-    readonly label: () => string
-    readonly order: number
-    readonly component: typeof OverviewPanelIcon
-  }[] = [
-    { id: OVERVIEW_PANEL_ID, label: createPanelLabel(t, 'panelOverview'), order: 10, component: OverviewPanelIcon },
-    { id: REPOSITORIES_PANEL_ID, label: createPanelLabel(t, 'panelRepositories'), order: 20, component: RepositoriesPanelIcon },
-    { id: KNOWLEDGE_PANEL_ID, label: createPanelLabel(t, 'panelKnowledge'), order: 30, component: KnowledgePanelIcon },
-  ]
-  for (const entry of panelEntries) {
-    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: entry.id,
-      label: entry.label,
-      order: entry.order,
-      locale: NS,
-      inject: () => slotInjected,
-    }, entry.component))
-  }
-
-  ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
-    name: 'sidebar.panellist.trailing',
-    id: REPOSITORIES_PANEL_ID,
-    inject: () => slotInjected,
-  }, RepositoryCount))
 
   ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
     name: 'sidebar.workspaces',

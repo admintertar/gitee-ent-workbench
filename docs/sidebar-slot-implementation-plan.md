@@ -10,6 +10,8 @@
 
 本计划依据 [侧栏插槽设计](sidebar-slot-design.md)。DSH 仓库当前有未跟踪的 directory-picker-browse 编译产物。本次不改动 DSH 仓库，所有实现和测试文件均在 `gitee-ent-workbench/` 仓库内。
 
+产品阶段边界由[前置引导页设计](pre-workbench-onboarding-design.md)定义。项目概览面板继续提供 setup/recovery 页面，其他 Gitee 主面板和侧栏内容在项目工作台就绪后注册。
+
 ## Task 1: 扩展 Gitee 主面板模型和文案
 
 **Files:**
@@ -20,7 +22,7 @@
 
 1. 定义项目概览、代码仓库和知识库三个稳定 `MainPanelId` 常量，保留 `PANEL_ID` 兼容现有调用并让其代表项目概览。
 2. 为新增面板入口及主面板标题、知识库占位说明补充中英文文案。
-3. 调整 setup 与 workbench 路由，setup/recovery 选择项目概览；进入工作台时保持 DSH 会话视图；工作项会话跳转行为维持现状。
+3. 调整 setup 与 workbench 路由，setup/recovery 选择项目概览；进入工作台时保持 DSH 会话视图；工作项会话跳转行为维持现状。仅项目概览入口在 setup/recovery 阶段显示，代码仓库和知识库入口随项目数据就绪后注册。
 4. 添加路由断言，覆盖进入 setup 选择 overview 及进入工作台切换至会话面板。
 
 ## Task 2: 让 Gitee 内容填充 DSH 侧栏插槽
@@ -51,12 +53,12 @@
 - Modify: `web/src/client/index.ts`
 - Modify: `web/tests/workbench.spec.tsx`
 
-1. 在 root `sidebar.panellist` 为三个主面板 ID 注册本地化标签和顺序。
-2. 在 `sidebar.panellist.trailing` 为代码仓库 ID 注册不可交互的仓库数。
-3. 将现有 `WorkbenchPage` 作为项目概览面板，setup 时继续显示引导视图，工作台时显示项目基本信息和汇总信息。
+1. 在 setup/recovery 阶段，仅注册项目概览的 `sidebar.panellist` 入口。
+2. 在项目数据加载成功后，动态注册代码仓库和知识库主面板及其 `sidebar.panellist` 入口，并以 `sidebar.panellist.trailing` 展示代码仓库数量。
+3. 将现有 `WorkbenchPage` 作为项目概览面板，setup 时显示带四步进度的引导视图，工作台时显示项目基本信息和汇总信息。
 4. 增加代码仓库主面板并展示当前项目关联仓库、路径和可用链接。
 5. 增加知识库主面板占位内容。
-6. 测试三个 `main` ID、导航注册 ID 完全匹配，仓库数量仅作为装饰信息渲染，且账号菜单能从 DSH footer action 正常打开。
+6. 测试 setup/recovery 时只显示项目概览、进入工作台后三个 `main` ID 与导航注册 ID 一致、退出账号后清除项目面板导航，并确保账号菜单能从 DSH footer action 正常打开。
 
 ## Task 4: 更新文档并完成验证
 

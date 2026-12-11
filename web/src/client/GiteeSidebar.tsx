@@ -19,7 +19,6 @@ import type { WorkItemCategory } from './types.ts'
 import {
   useWorkbenchSnapshot,
   type WorkbenchBridge,
-  type WorkbenchPhase,
   type WorkbenchStore,
   type WorkItemFilter,
 } from './workbenchStore.ts'
@@ -45,25 +44,6 @@ function categoryTone(category: WorkItemCategory): TagTone {
       return 'success'
     case 'other':
       return 'neutral'
-  }
-}
-
-function setupStepIndex(phase: WorkbenchPhase): number {
-  switch (phase) {
-    case 'booting':
-    case 'oauth':
-      return 0
-    case 'enterprises':
-      return 1
-    case 'mcp-token':
-    case 'programs':
-      return 2
-    case 'bind-directory':
-    case 'recovering':
-    case 'recovery-error':
-      return 3
-    case 'workbench':
-      return 4
   }
 }
 
@@ -142,13 +122,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
     { value: 'task', label: `${t('filterTask')}(${counts.task})`, id: 'gw-side-task', panelId: 'gw-side-items' },
     { value: 'bug', label: `${t('filterBug')}(${counts.bug})`, id: 'gw-side-bug', panelId: 'gw-side-items' },
   ]
-  const currentStep = setupStepIndex(snap.phase)
-  const steps = [
-    t('oauthTitle'),
-    t('enterpriseTitle'),
-    `${t('mcpTitle')} / ${t('programTitle')}`,
-    t('directoryTitle'),
-  ]
+  if (active === undefined) return null
 
   if (!wide) {
     return (
@@ -167,130 +141,110 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
 
   return (
     <section className={css.sidebar} aria-label={t('panel')}>
-      {active === undefined ? (
-        <div className={css.stepper}>
-          {steps.map((label, idx) => (
-            <div
-              key={label}
-              className={cx(
-                css.stepItem,
-                idx === currentStep && css.stepActive,
-                idx < currentStep && css.stepDone,
-              )}
-            >
-              <span className={css.stepNum}>{idx + 1}</span>
-              <span>{label}</span>
-            </div>
-          ))}
+      <div className={css.projectHeader}>
+        <span className={css.projectName} title={`${active.enterprise.name} / ${active.program.name}`}>
+          {active.program.name}
+        </span>
+        <button
+          type="button"
+          className={css.statusButton}
+          aria-label={isRefreshing ? t('refreshing') : t('refreshData')}
+          title={isRefreshing ? t('refreshing') : t('refreshData')}
+          disabled={isRefreshing}
+          onClick={() => { void store.refreshActiveProject() }}
+        >
+          <Tag tone={isCached ? 'neutral' : 'success'}>
+            {isCached ? t('cacheBadgeCached') : t('cacheBadgeLive')}
+          </Tag>
+          <IconRefreshOutlineRegular size={13} />
+        </button>
+      </div>
+      <div className={css.workItemsHeader}>
+        <div className={css.sectionHead}>
+          <span className={css.sectionLabel}>{t('navWorkItems')}</span>
+          <span className={css.mutedText}>{snap.issueQuery.trim() ? `${filteredIssues.length}` : `${filteredIssues.length}/${issues.length}`}</span>
         </div>
-      ) : (
-        <>
-          <div className={css.projectHeader}>
-            <span className={css.projectName} title={`${active.enterprise.name} / ${active.program.name}`}>
-              {active.program.name}
-            </span>
-            <button
-              type="button"
-              className={css.statusButton}
-              aria-label={isRefreshing ? t('refreshing') : t('refreshData')}
-              title={isRefreshing ? t('refreshing') : t('refreshData')}
-              disabled={isRefreshing}
-              onClick={() => { void store.refreshActiveProject() }}
-            >
-              <Tag tone={isCached ? 'neutral' : 'success'}>
-                {isCached ? t('cacheBadgeCached') : t('cacheBadgeLive')}
-              </Tag>
-              <IconRefreshOutlineRegular size={13} />
-            </button>
-          </div>
-          <div className={css.workItemsHeader}>
-            <div className={css.sectionHead}>
-              <span className={css.sectionLabel}>{t('navWorkItems')}</span>
-              <span className={css.mutedText}>{snap.issueQuery.trim() ? `${filteredIssues.length}` : `${filteredIssues.length}/${issues.length}`}</span>
-            </div>
-            <SegmentedTabs
-              size="sm"
-              items={tabs}
-              value={snap.categoryFilter}
-              onChange={store.setCategoryFilter}
-              label={t('navWorkItems')}
-            />
-            <Input
-              ref={inputRef}
-              icon={<IconSearchOutlineRegular size={14} />}
-              value={snap.issueQuery}
-              onChange={event => { store.setIssueQuery(event.target.value) }}
-              placeholder={t('searchWorkItems')}
-              aria-label={t('searchWorkItems')}
-            />
-          </div>
+        <SegmentedTabs
+          size="sm"
+          items={tabs}
+          value={snap.categoryFilter}
+          onChange={store.setCategoryFilter}
+          label={t('navWorkItems')}
+        />
+        <Input
+          ref={inputRef}
+          icon={<IconSearchOutlineRegular size={14} />}
+          value={snap.issueQuery}
+          onChange={event => { store.setIssueQuery(event.target.value) }}
+          placeholder={t('searchWorkItems')}
+          aria-label={t('searchWorkItems')}
+        />
+      </div>
 
-          <ul
-            ref={bindIssueList}
-            id="gw-side-items"
-            className={css.workItemList}
-            role="listbox"
-            aria-label={t('navWorkItems')}
-            data-sidebar-list-area=""
-          >
-            {snap.busyAction === 'issues-search' && filteredIssues.length === 0 ? (
-              <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }} role="status">
-                {t('searchingWorkItems')}
-              </li>
-            ) : filteredIssues.length === 0 ? (
-              <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }}>
-                {t('workItemsEmpty')}
-              </li>
-            ) : (
-              filteredIssues.map((item) => {
-                const selected = selectedId === item.id
-                return (
-                  <li
-                    key={item.id}
-                    role="option"
-                    aria-selected={selected}
-                    className={cx(css.workItemCard, selected && css.workItemCardSelected)}
+      <ul
+        ref={bindIssueList}
+        id="gw-side-items"
+        className={css.workItemList}
+        role="listbox"
+        aria-label={t('navWorkItems')}
+        data-sidebar-list-area=""
+      >
+        {snap.busyAction === 'issues-search' && filteredIssues.length === 0 ? (
+          <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }} role="status">
+            {t('searchingWorkItems')}
+          </li>
+        ) : filteredIssues.length === 0 ? (
+          <li className={css.mutedText} style={{ padding: '16px 8px', textAlign: 'center' }}>
+            {t('workItemsEmpty')}
+          </li>
+        ) : (
+          filteredIssues.map((item) => {
+            const selected = selectedId === item.id
+            return (
+              <li
+                key={item.id}
+                role="option"
+                aria-selected={selected}
+                className={cx(css.workItemCard, selected && css.workItemCardSelected)}
+              >
+                <button
+                  type="button"
+                  className={css.workItemSelect}
+                  onClick={() => {
+                    store.setSelectedWorkItemId(item.id)
+                    bridge.selectPanel(null)
+                    bridge.openRightbar(true, false)
+                  }}
+                >
+                  <div className={css.workItemTop}>
+                    <span className={css.workItemIdent}>{item.ident}</span>
+                    <Tag tone={categoryTone(item.category)}>{item.typeLabel}</Tag>
+                  </div>
+                  <span className={css.workItemTitle}>{item.title}</span>
+                </button>
+                <div className={css.workItemFoot}>
+                  <span>{item.assigneeName ? `${item.stateName} · ${item.assigneeName}` : item.stateName}</span>
+                  <button
+                    type="button"
+                    className={css.handoffLink}
+                    onClick={() => {
+                      store.setSelectedWorkItemId(item.id)
+                      void store.launchWorkItemSession(item)
+                    }}
                   >
-                    <button
-                      type="button"
-                      className={css.workItemSelect}
-                      onClick={() => {
-                        store.setSelectedWorkItemId(item.id)
-                        bridge.selectPanel(null)
-                        bridge.openRightbar(true, false)
-                      }}
-                    >
-                      <div className={css.workItemTop}>
-                        <span className={css.workItemIdent}>{item.ident}</span>
-                        <Tag tone={categoryTone(item.category)}>{item.typeLabel}</Tag>
-                      </div>
-                      <span className={css.workItemTitle}>{item.title}</span>
-                    </button>
-                    <div className={css.workItemFoot}>
-                      <span>{item.assigneeName ? `${item.stateName} · ${item.assigneeName}` : item.stateName}</span>
-                      <button
-                        type="button"
-                        className={css.handoffLink}
-                        onClick={() => {
-                          store.setSelectedWorkItemId(item.id)
-                          void store.launchWorkItemSession(item)
-                        }}
-                      >
-                        {t('launchSessionAction')}
-                      </button>
-                    </div>
-                  </li>
-                )
-              })
-            )}
-            {isLoadingIssues ? (
-              <li className={css.mutedText} style={{ padding: '12px 8px', textAlign: 'center' }} role="status">
-                {snap.busyAction === 'issues-search' ? t('searchingWorkItems') : t('loadingMoreWorkItems')}
+                    {t('launchSessionAction')}
+                  </button>
+                </div>
               </li>
-            ) : null}
-          </ul>
-        </>
-      )}
+            )
+          })
+        )}
+        {isLoadingIssues ? (
+          <li className={css.mutedText} style={{ padding: '12px 8px', textAlign: 'center' }} role="status">
+            {snap.busyAction === 'issues-search' ? t('searchingWorkItems') : t('loadingMoreWorkItems')}
+          </li>
+        ) : null}
+      </ul>
     </section>
   )
 }

@@ -113,6 +113,13 @@ export function isAbsolutePath(path: string): boolean {
   return trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed) || trimmed.startsWith('\\\\')
 }
 
+function isInvalidWorkspacePath(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('rpcError' in error)) return false
+  const rpcError = error.rpcError
+  return typeof rpcError === 'object' && rpcError !== null
+    && 'code' in rpcError && rpcError.code === 'workspace/invalid-path'
+}
+
 export function createWorkbenchStore(bridge: WorkbenchBridge) {
   let state: WorkbenchSnapshot = {
     phase: 'booting',
@@ -271,9 +278,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     })
   }
 
-  const ensureWorkspaceSession = async (binding: LocalProjectBinding, forceStart = false): Promise<void> => {
+  const ensureWorkspaceSession = async (
+    binding: LocalProjectBinding,
+    forceStart = false,
+    preparedWorkspace?: Awaited<ReturnType<WorkbenchBridge['createWorkspace']>>,
+  ): Promise<void> => {
     try {
-      const workspace = await bridge.createWorkspace({ path: binding.localRootPath })
+      const workspace = preparedWorkspace ?? await bridge.createWorkspace({ path: binding.localRootPath })
       if (disposed) return
       if (workspace.workspaceId !== binding.workspaceId && state.activeProject !== undefined) {
         const updatedBinding: LocalProjectBinding = {
@@ -297,7 +308,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     enterprise: EnterpriseSummary,
     program: ProgramSummary,
     binding: LocalProjectBinding,
-    options: { readonly page?: number; readonly refresh?: boolean; readonly mode?: 'recover' | 'open'; readonly initWorkspace?: boolean } = {},
+    options: {
+      readonly page?: number
+      readonly refresh?: boolean
+      readonly mode?: 'recover' | 'open'
+      readonly initWorkspace?: boolean
+      readonly workspace?: Awaited<ReturnType<WorkbenchBridge['createWorkspace']>>
+    } = {},
   ): Promise<void> => {
     const page = options.page ?? 1
     const refresh = options.refresh ?? false
@@ -328,18 +345,54 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         programId: resolvedProgram.id,
         programName: resolvedProgram.name,
       }
-      const nextPersisted: PersistedWorkbenchState = { ...state.persisted, recentProject: recent }
-      savePersistedState(nextPersisted)
-
       const selectedWorkItemId =
         state.selectedWorkItemId !== undefined && issues.issues.some(item => item.id === state.selectedWorkItemId)
           ? state.selectedWorkItemId
           : issues.issues[0]?.id
 
+      let activeBinding = binding
+      let workspace = options.workspace
+      if (options.initWorkspace && workspace === undefined) {
+        try {
+          workspace = await bridge.createWorkspace({ path: binding.localRootPath })
+          if (disposed) return
+        } catch (workspaceError) {
+          if (disposed) return
+          const failure = toWorkbenchFailure(workspaceError)
+          if (isInvalidWorkspacePath(workspaceError)) {
+            patchState({
+              selectedEnterprise: normalizedEnterprise,
+              pendingProgram: resolvedProgram,
+              phase: 'bind-directory',
+              recoveryError: undefined,
+              error: failure,
+              busyAction: null,
+            })
+          } else if (mode === 'recover') {
+            patchState({ recoveryError: failure, phase: 'recovery-error', busyAction: null })
+          } else {
+            patchState({ error: failure, busyAction: null })
+          }
+          return
+        }
+      }
+
+      if (workspace !== undefined && workspace.workspaceId !== binding.workspaceId) {
+        activeBinding = {
+          ...binding,
+          localRootPath: workspace.path || binding.localRootPath,
+          workspaceId: workspace.workspaceId,
+          updatedAt: new Date().toISOString(),
+        }
+        updatePersisted(prev => upsertBinding(prev, activeBinding))
+      }
+      const readyPersisted = { ...state.persisted, recentProject: recent }
+      savePersistedState(readyPersisted)
+
       patchState({
-        persisted: nextPersisted,
+        persisted: readyPersisted,
         selectedEnterprise: normalizedEnterprise,
-        activeProject: { enterprise: normalizedEnterprise, program: resolvedProgram, binding },
+        activeProject: { enterprise: normalizedEnterprise, program: resolvedProgram, binding: activeBinding },
         projectData: proj,
         issuePage: issues,
         issuesPageNumber: page,
@@ -348,8 +401,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         busyAction: null,
       })
 
-      if (options.initWorkspace) {
-        void ensureWorkspaceSession(binding, true)
+      if (options.initWorkspace && workspace !== undefined) {
+        void ensureWorkspaceSession(activeBinding, true, workspace)
       }
     } catch (err) {
       if (disposed) return
@@ -552,7 +605,18 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     patchState({ pendingProgram: program })
     const existingBinding = readBinding(state.persisted, enterprise.id, program.id)
     if (existingBinding !== undefined) {
-      await openProjectData(enterprise, program, existingBinding, { mode: 'open', initWorkspace: true })
+      try {
+        const workspace = await bridge.createWorkspace({ path: existingBinding.localRootPath })
+        if (disposed) return
+        await openProjectData(enterprise, program, existingBinding, { mode: 'open', initWorkspace: true, workspace })
+      } catch (err) {
+        if (disposed) return
+        if (isInvalidWorkspacePath(err)) {
+          patchState({ phase: 'bind-directory', error: toWorkbenchFailure(err), recoveryError: undefined })
+        } else {
+          patchState({ phase: 'programs', error: toWorkbenchFailure(err) })
+        }
+      }
       return
     }
     patchState({ phase: 'bind-directory' })
@@ -588,7 +652,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         updatedAt: new Date().toISOString(),
       }
       updatePersisted(prev => upsertBinding(prev, binding))
-      await openProjectData(enterprise, program, binding, { mode: 'open', initWorkspace: true })
+      await openProjectData(enterprise, program, binding, { mode: 'open', initWorkspace: true, workspace })
     } catch (err) {
       if (disposed) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })

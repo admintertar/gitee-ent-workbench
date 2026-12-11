@@ -7,9 +7,10 @@
 - [`docs/web-flow-and-host-api.md`](docs/web-flow-and-host-api.md) 记录产品流程和 Host API 契约。
 - [`docs/sidebar-slot-design.md`](docs/sidebar-slot-design.md) 记录 Gitee 工作台如何组合 DSH 原生左侧栏插槽。
 - [`docs/sidebar-slot-implementation-plan.md`](docs/sidebar-slot-implementation-plan.md) 记录左侧栏插槽改造步骤和验证方式。
+- [`docs/pre-workbench-onboarding-design.md`](docs/pre-workbench-onboarding-design.md) 说明四步配置如何作为项目工作台之前的前置引导流程呈现。
 - [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
 
-该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏，通过 sidebar 插槽加入 Gitee 项目概览、代码仓库和知识库面板，并替换 Workspace 浏览区显示工作项列表。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
 
 ## 本机启动
 
@@ -18,7 +19,12 @@
 ```sh
 PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node gitee-ent-workbench/web/scripts/build.mjs
 PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node dsh/node_modules/typescript/bin/tsc -p gitee-ent-workbench/host/tsconfig.json
-PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node --import dsh/node_modules/tsx/dist/loader.mjs dsh/apps/cli/src/bin.ts web --patch "$PWD/gitee-ent-workbench/cordis.patch.yml" --no-open
+(
+  cd dsh &&
+  PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" \
+    node --import tsx/esm apps/cli/src/bin.ts web \
+    --patch "$PWD/../gitee-ent-workbench/cordis.patch.yml" --no-open
+)
 ```
 
 启动后打开终端输出的 `http://127.0.0.1:8787/?token=...` 地址。OAuth 应用登记的回调地址需与工作台生成值完全一致：`http://127.0.0.1:8787/gitee-ent-workbench/oauth/callback`。本机 OAuth 验证 Demo 使用独立路径 `/oauth/callback`，不能直接作为工作台回调地址。

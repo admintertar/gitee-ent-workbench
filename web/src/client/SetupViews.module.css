@@ -26,6 +26,71 @@
   width: min(100%, 760px);
 }
 
+.progress {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress::before {
+  position: absolute;
+  top: 13px;
+  inset-inline: 12.5%;
+  height: 1px;
+  background: var(--dsw-alias-border-l2);
+  content: '';
+}
+
+.progressStep {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+.progressNumber {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  background: var(--dsw-alias-card-fill);
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 500;
+}
+
+.progressLabel {
+  max-width: 112px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.progressStepCurrent {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.progressStepCurrent .progressNumber {
+  border-color: var(--dsw-alias-border-selected);
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+}
+
+.progressStepDone .progressNumber {
+  border-color: var(--dsw-alias-state-success-secondary);
+  color: var(--dsw-alias-state-success-primary);
+}
+
 .header {
   display: flex;
   flex-direction: column;

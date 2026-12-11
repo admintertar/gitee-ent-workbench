@@ -23,6 +23,9 @@ import {
   AUTO_REFRESH_INTERVAL_MS,
   createWorkbenchStore,
   PANEL_ID,
+  OVERVIEW_PANEL_ID,
+  REPOSITORIES_PANEL_ID,
+  KNOWLEDGE_PANEL_ID,
   type WorkbenchBridge,
   type WorkbenchStore,
 } from '../src/client/workbenchStore.ts'
@@ -305,6 +308,10 @@ describe('gitee-ent-workbench-web', () => {
     await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
     expect(bridge.selectPanel).toHaveBeenCalledWith(PANEL_ID)
     expect(bridge.closeRightbar).toHaveBeenCalled()
+    const progress = screen.getByRole('list', { name: '进入工作台的设置进度' })
+    expect(within(progress).getAllByRole('listitem')).toHaveLength(4)
+    expect(within(progress).getAllByText('连接 Gitee')[0]?.closest('li')?.getAttribute('aria-current')).toBe('step')
+    expect(screen.queryByRole('listbox', { name: '工作项' })).toBeNull()
 
     fireEvent.change(screen.getByLabelText('OAuth Client ID'), { target: { value: 'cid-123' } })
     fireEvent.change(screen.getByLabelText('OAuth Client Secret'), { target: { value: 'csecret-456' } })
@@ -333,6 +340,7 @@ describe('gitee-ent-workbench-web', () => {
 
     await screen.findByText('Acme Corp')
     fireEvent.click(screen.getByText('Acme Corp'))
+    expect(screen.queryByRole('listbox', { name: '工作项' })).toBeNull()
 
     // Missing MCP token prompts token setup.
     await screen.findByRole('heading', { name: '配置 Gitee 企业 MCP 令牌' })
@@ -343,6 +351,8 @@ describe('gitee-ent-workbench-web', () => {
 
     // Now program list appears.
     await screen.findByText('Unified Platform')
+    expect(within(screen.getByRole('list', { name: '进入工作台的设置进度' })).getByText('配置令牌并选择项目').closest('li')
+      ?.getAttribute('aria-current')).toBe('step')
     fireEvent.click(screen.getByText('Unified Platform'))
 
     // First-time project open asks for local parent directory via unified `directory.browser`.
@@ -359,6 +369,10 @@ describe('gitee-ent-workbench-web', () => {
 
     // Entering workbench switches main back to DSH native conversation (null) and opens GiteeRightbar.
     await screen.findByRole('heading', { name: 'Support OAuth login' })
+    expect(screen.queryByRole('list', { name: '进入工作台的设置进度' })).toBeNull()
+    expect(screen.getByRole('listbox', { name: '工作项' })).toBeTruthy()
+    expect(OVERVIEW_PANEL_ID).toBe(PANEL_ID)
+    expect([REPOSITORIES_PANEL_ID, KNOWLEDGE_PANEL_ID]).toEqual(['gitee-repositories', 'gitee-knowledge'])
     expect(bridge.createWorkspace).toHaveBeenCalledWith({ path: '/Users/dev/unified-platform' })
     expect(bridge.selectPanel).toHaveBeenLastCalledWith(null)
     expect(bridge.openRightbar).toHaveBeenCalledWith(true, false)
@@ -543,7 +557,68 @@ describe('gitee-ent-workbench-web', () => {
     expect(loadPersistedState().bindings['11:22']?.localRootPath).toBe('/Users/dev/unified-platform')
   })
 
-  it('formats quoted external prompt safely and loads sidebar-slot lazy-CJS bundle via __ModuleLoader__', () => {
+  it('returns to local directory setup when the saved workspace path no longer exists', async () => {
+    savePersistedState({
+      recentProject: {
+        enterpriseId: 11,
+        enterpriseName: 'Acme Corp',
+        programId: 22,
+        programName: 'Unified Platform',
+      },
+      bindings: {
+        '11:22': {
+          enterpriseId: 11,
+          programId: 22,
+          localRootPath: '/Users/dev/unified-platform',
+          workspaceId: 'ws-1',
+          updatedAt: '2026-12-11T05:00:00.000Z',
+        },
+      },
+    })
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({
+          connected: true,
+          user: { id: 7, login: 'alice', name: 'Alice' },
+          oauthExpiresAt: '2026-12-11T07:30:00.000Z',
+          mcpTokenConfigured: true,
+        })
+      }
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') {
+        return makeJsonResponse({
+          program: { id: 22, name: 'Unified Platform' },
+          repositories: [],
+          loadedAt: '2026-12-11T05:00:00.000Z',
+          cached: false,
+        })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
+        return makeJsonResponse({ issues: [], page: 1, perPage: 50, hasMore: false, loadedAt: '2026-12-11T05:00:00.000Z', cached: false })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const bridge = makeBridge({
+      createWorkspace: vi.fn(async () => {
+        const error = new Error('workspace create failed: workspace/invalid-path')
+        Object.assign(error, { rpcError: { code: 'workspace/invalid-path', details: { path: '/Users/dev/unified-platform' } } })
+        throw error
+      }),
+    })
+
+    renderWorkbenchFrame(bridge)
+
+    await screen.findByRole('heading', { name: '绑定本地项目根目录' })
+    expect(screen.getByDisplayValue('/Users/dev/unified-platform')).toBeTruthy()
+    expect(screen.getByRole('list', { name: '进入工作台的设置进度' })).toBeTruthy()
+    expect(screen.queryByRole('listbox', { name: '工作项' })).toBeNull()
+    expect(bridge.createWorkspace).toHaveBeenCalledTimes(1)
+    expect(loadPersistedState().recentProject?.programId).toBe(22)
+  })
+
+  it('formats quoted external prompt safely and loads sidebar-slot lazy-CJS bundle via __ModuleLoader__', async () => {
     const prompt = buildWorkItemPrompt({
       enterpriseName: 'Acme',
       programName: 'Core',
@@ -599,69 +674,222 @@ describe('gitee-ent-workbench-web', () => {
     expect(mod.PANEL_ID).toBe('gitee-workbench')
     expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace'])
 
-    vi.stubGlobal('fetch', vi.fn(async () => makeJsonResponse({
-      connected: false,
-      user: null,
-      oauthExpiresAt: null,
-      mcpTokenConfigured: false,
-    })))
-
     const injectedSlots: string[] = []
-    const registerSpecs: Array<{ name: string; priority?: number; order?: number; key?: string; id?: string }> = []
+    const registerSpecs: Array<{
+      name: string
+      priority?: number
+      order?: number
+      key?: string
+      id?: string
+      label?: string | (() => string)
+      inject?: () => WorkbenchSlotInjected
+    }> = []
+    const registeredEntries = new Set<{ spec: (typeof registerSpecs)[number] }>()
+    const mainEntries = new Set<{ spec: (typeof registerSpecs)[number] }>()
+    const livePanelEntryIds = new Set<string>()
+    const trailingPanelEntryIds = new Set<string>()
+    const declarationListeners = new Map<string, Array<() => void>>()
+    const declaredSlots = new Set([
+      'sidebar.brand.mark', 'sidebar.brand.name', 'sidebar.workspaces', 'sidebar.footer.action',
+      'rightbar', 'shell.overlay',
+    ])
+    const waitingRegistrations = new Map<string, Set<() => void>>()
+    let workbenchStore: WorkbenchStore | undefined
+    const effectDisposers: Array<() => void> = []
+
+    const declareSlot = (name: string): void => {
+      declaredSlots.add(name)
+      for (const install of [...(waitingRegistrations.get(name) ?? [])]) install()
+      for (const listener of declarationListeners.get(name) ?? []) listener()
+    }
+
+    const installInjectedSlot = (factory: () => unknown): (() => void) => {
+      const result = factory()
+      if (result !== null && typeof result === 'object' && Symbol.iterator in result) {
+        const disposers = [...result as Iterable<() => void>]
+        return () => { for (const dispose of disposers.reverse()) dispose() }
+      }
+      return typeof result === 'function' ? result as () => void : () => {}
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({ connected: true, user: { id: 7, login: 'alice', name: 'Alice' }, oauthExpiresAt: '2026-12-11T08:00:00.000Z', mcpTokenConfigured: false })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises?page=')) {
+        return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })
+      }
+      if (url === '/gitee-ent-workbench/api/mcp-credential' && init?.method === 'POST') {
+        return makeJsonResponse({ configured: true })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs?')) {
+        return makeJsonResponse({ programs: [{ id: 22, name: 'Unified Platform' }] })
+      }
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') {
+        return makeJsonResponse({
+          program: { id: 22, name: 'Unified Platform' },
+          repositories: [{ id: 101, name: 'web', path: 'web' }],
+          loadedAt: '2026-12-11T05:00:00.000Z',
+          cached: false,
+        })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
+        return makeJsonResponse({ issues: [], page: 1, perPage: 50, hasMore: false, loadedAt: '2026-12-11T05:00:00.000Z', cached: false })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
     mod.apply({
-      effect: vi.fn(),
+      effect: vi.fn((run: () => (() => void) | void) => {
+        const dispose = run()
+        const stop = vi.fn(() => { dispose?.() })
+        effectDisposers.push(stop)
+        return stop
+      }),
       locale: { register: vi.fn(), bind: () => ((k: string) => k), subscribe: vi.fn(() => () => {}) },
-      workspaces: { create: vi.fn() },
+      workspaces: { create: vi.fn(async ({ path }: { path: string }) => ({ workspaceId: 'ws-1' as WorkspaceId, path })) },
       uiWorkspace: { startSession: vi.fn(), openSession: vi.fn() },
       layout: { selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(), toggleSidebar: vi.fn() },
       slots: {
-        entries: vi.fn(() => []),
+        entries: vi.fn((name: string) => [...registeredEntries]
+          .filter(entry => entry.spec.name === name)
+          .map(entry => ({ options: entry.spec }))),
         subscribe: vi.fn(() => () => {}),
+        subscribeDeclaration: vi.fn((name: string, listener: () => void) => {
+          const listeners = declarationListeners.get(name) ?? []
+          listeners.push(listener)
+          declarationListeners.set(name, listeners)
+          return () => { declarationListeners.set(name, listeners.filter(entry => entry !== listener)) }
+        }),
         inject: (name: string, factory: () => unknown) => {
           injectedSlots.push(name)
-          factory()
+          if (!declaredSlots.has(name)) {
+            let activeDisposer: (() => void) | undefined
+            const install = (): void => {
+              activeDisposer = installInjectedSlot(factory)
+            }
+            const pending = waitingRegistrations.get(name) ?? new Set<() => void>()
+            pending.add(install)
+            waitingRegistrations.set(name, pending)
+            return () => {
+              pending.delete(install)
+              activeDisposer?.()
+              activeDisposer = undefined
+            }
+          }
+          return installInjectedSlot(factory)
         },
-        register: vi.fn((spec: { name: string; priority?: number; order?: number; key?: string; id?: string }) => {
+        register: vi.fn((spec: {
+          name: string
+          priority?: number
+          order?: number
+          key?: string
+          id?: string
+          label?: string | (() => string)
+          inject?: () => WorkbenchSlotInjected
+        }) => {
+          if (!declaredSlots.has(spec.name)) throw new Error(`slot "${spec.name}" is not declared`)
+          if ((spec.name === 'sidebar.panellist' || spec.name === 'sidebar.panellist.trailing')
+            && [...registeredEntries].some(entry => entry.spec.name === spec.name
+              && entry.spec.id === spec.id && (entry.spec.priority ?? 0) === (spec.priority ?? 0))) {
+            throw new Error(`slot "${spec.name}" already has an entry with id "${spec.id}"`)
+          }
           registerSpecs.push(spec)
-          return () => {}
+          const entry = { spec }
+          registeredEntries.add(entry)
+          if (spec.name === 'sidebar.panellist' && spec.id !== undefined) livePanelEntryIds.add(spec.id)
+          if (spec.name === 'sidebar.panellist.trailing' && spec.id !== undefined) trailingPanelEntryIds.add(spec.id)
+          if (spec.name === 'main') mainEntries.add(entry)
+          if (spec.name === 'sidebar.workspaces') workbenchStore = spec.inject?.().store
+          for (const listener of declarationListeners.get(spec.name) ?? []) listener()
+          return () => {
+            registeredEntries.delete(entry)
+            mainEntries.delete(entry)
+            if (spec.name === 'sidebar.panellist' && spec.id !== undefined
+              && ![...registeredEntries].some(current => current.spec.name === spec.name && current.spec.id === spec.id)) {
+              livePanelEntryIds.delete(spec.id)
+            }
+            if (spec.name === 'sidebar.panellist.trailing' && spec.id !== undefined
+              && ![...registeredEntries].some(current => current.spec.name === spec.name && current.spec.id === spec.id)) {
+              trailingPanelEntryIds.delete(spec.id)
+            }
+            for (const listener of declarationListeners.get(spec.name) ?? []) listener()
+          }
         }),
       },
     })
 
-    expect(injectedSlots).toEqual([
-      'main',
-      'main',
-      'main',
-      'sidebar.brand.mark',
-      'sidebar.brand.name',
-      'sidebar.panellist',
-      'sidebar.panellist',
-      'sidebar.panellist',
-      'sidebar.panellist.trailing',
-      'sidebar.workspaces',
-      'sidebar.footer.action',
-      'rightbar',
-      'shell.overlay',
-      'shell.overlay',
-    ])
+    await vi.waitFor(() => { expect(workbenchStore?.getSnapshot().phase).toBe('enterprises') })
+    expect([...mainEntries].map(entry => entry.spec.key)).toEqual([])
+    expect([...livePanelEntryIds]).toEqual([])
+    declareSlot('main')
+    await vi.waitFor(() => { expect([...registeredEntries].some(entry => entry.spec.key === 'gitee-workbench')).toBe(true) })
+    expect([...livePanelEntryIds]).toEqual([])
+    declareSlot('sidebar.panellist')
+    await vi.waitFor(() => { expect([...livePanelEntryIds]).toEqual(['gitee-workbench']) })
+    expect([...registeredEntries].filter(entry => entry.spec.name === 'sidebar.panellist' && entry.spec.id === 'gitee-workbench')).toHaveLength(1)
+    expect(registeredEntries.size).toBeGreaterThan(0)
     expect(registerSpecs.find(spec => spec.name === 'sidebar')).toBeUndefined()
     expect(registerSpecs.find(spec => spec.name === 'rightbar')?.priority).toBe(-100)
-    expect(registerSpecs.filter(spec => spec.name === 'main').map(spec => spec.key)).toEqual([
+    expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
       'gitee-workbench',
-      'gitee-repositories',
-      'gitee-knowledge',
     ])
-    expect(registerSpecs.filter(spec => spec.name === 'sidebar.panellist').map(spec => spec.id)).toEqual([
-      'gitee-workbench',
-      'gitee-repositories',
-      'gitee-knowledge',
-    ])
-    expect(registerSpecs.find(spec => spec.name === 'sidebar.panellist.trailing')?.id).toBe('gitee-repositories')
     expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')?.priority).toBe(-100)
+    declareSlot('sidebar.workspaces')
+    await vi.waitFor(() => { expect(workbenchStore).toBeDefined() })
     expect(registerSpecs.filter(spec => spec.name === 'shell.overlay').map(spec => spec.id)).toEqual([
       'gitee-workbench.mcp-token',
       'gitee-workbench.settings',
     ])
+
+    await workbenchStore!.chooseEnterprise({ id: 11, name: 'Acme Corp' })
+    expect(workbenchStore!.getSnapshot().phase).toBe('mcp-token')
+    await workbenchStore!.saveMcpToken('local-test-token')
+    await vi.waitFor(() => { expect(workbenchStore!.getSnapshot().phase).toBe('programs') })
+    await workbenchStore!.chooseProgram({ id: 22, name: 'Unified Platform', raw: {} })
+    expect(workbenchStore!.getSnapshot().phase).toBe('bind-directory')
+    await workbenchStore!.bindDirectory('/Users/dev/unified-platform')
+    await vi.waitFor(() => {
+      expect(workbenchStore!.getSnapshot().phase).toBe('workbench')
+    })
+    await vi.waitFor(() => {
+      expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
+        'gitee-workbench', 'gitee-repositories', 'gitee-knowledge',
+      ])
+    })
+    await vi.waitFor(() => {
+      expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge'])
+    })
+    expect([...registeredEntries].some(entry => entry.spec.name === 'sidebar.panellist.trailing')).toBe(false)
+    declareSlot('sidebar.panellist.trailing')
+    await vi.waitFor(() => {
+      expect([...registeredEntries].some(entry => entry.spec.name === 'sidebar.panellist.trailing')).toBe(true)
+    })
+    await workbenchStore!.goToEnterprises()
+    await vi.waitFor(() => {
+      expect(workbenchStore!.getSnapshot().phase).toBe('enterprises')
+      expect([...livePanelEntryIds]).toEqual(['gitee-workbench'])
+      expect([...trailingPanelEntryIds]).toEqual([])
+    })
+    expect([...mainEntries].map(entry => entry.spec.key)).toEqual(['gitee-workbench'])
+    expect([...registeredEntries].filter(entry => entry.spec.name === 'sidebar.panellist.trailing')).toHaveLength(0)
+
+    await workbenchStore!.chooseEnterprise({ id: 11, name: 'Acme Corp' })
+    await vi.waitFor(() => { expect(workbenchStore!.getSnapshot().phase).toBe('programs') })
+    await workbenchStore!.chooseProgram({ id: 22, name: 'Unified Platform', raw: {} })
+    await vi.waitFor(() => { expect(workbenchStore!.getSnapshot().phase).toBe('workbench') })
+    expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge'])
+    expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
+      'gitee-workbench', 'gitee-repositories', 'gitee-knowledge',
+    ])
+
+    await workbenchStore!.logout()
+    await vi.waitFor(() => {
+      expect(workbenchStore!.getSnapshot().phase).toBe('oauth')
+      expect([...livePanelEntryIds]).toEqual(['gitee-workbench'])
+      expect([...registeredEntries].some(entry => entry.spec.name === 'sidebar.panellist.trailing')).toBe(false)
+    })
+    for (const dispose of [...effectDisposers].reverse()) dispose()
   })
 
   it('pre-fills Client ID from /api/status and submits OAuth when Host preconfigures Client Secret', async () => {

@@ -2,27 +2,28 @@
 
 ## 目标
 
-保留 DSH `ui-sidebar` 提供的侧栏外壳和插槽组合，让 Gitee 工作台使用原生品牌区、面板导航、内容区和底部操作区。侧栏折叠、导航按钮、设置入口及其他插件注册的面板继续由 DSH 渲染。
+保留 DSH `ui-sidebar` 提供的侧栏外壳和插槽组合，让进入项目工作台后的 Gitee 界面使用原生品牌区、面板导航、内容区和底部操作区。侧栏折叠、导航按钮、设置入口及其他插件注册的面板继续由 DSH 渲染。OAuth、企业/项目选择、MCP 令牌和本地目录绑定属于进入工作台前的引导阶段，详见[前置引导页设计](pre-workbench-onboarding-design.md)。
 
-Gitee 侧栏内容按 DSH 插槽职责拆分。`sidebar.panellist` 注册“项目概览”“代码仓库”“知识库”三个入口，每个入口对应同 ID 的 `main` keyed slot。它们按 DSH 面板规则默认显示，仍可由已启用的面板自定义功能取消固定。`sidebar.workspaces` 由 Gitee 工作项浏览器占用，替换默认 Workspace/Session 浏览器。该替换是明确的产品决定，DSH 侧栏外壳、其他面板注册和底部设置保持在原生实现中。
+项目工作台阶段的 Gitee 侧栏内容按 DSH 插槽职责拆分。进入项目工作台后，`sidebar.panellist` 显示“项目概览”“代码仓库”“知识库”三个入口，每个入口对应同 ID 的 `main` keyed slot。它们按 DSH 面板规则默认显示，仍可由已启用的面板自定义功能取消固定。前置阶段只显示固定的“项目概览”入口，且仍由该 `main` keyed slot 承载引导/恢复页面。`sidebar.workspaces` 由 Gitee 工作项浏览器占用，替换默认 Workspace/Session 浏览器，但仅在项目准备完成后显示。该替换是明确的产品决定，DSH 侧栏外壳、其他面板注册和底部设置保持在原生实现中。四步配置流程不会渲染在这些侧栏槽位中。
 
 ## 插槽映射
 
 | Gitee 能力 | DSH 插槽 | 实现方式 |
 | --- | --- | --- |
-| Gitee 图标 | `sidebar.brand.mark` | 使用现有 `GiteeIcon`，遵从 DSH 提供的尺寸 |
-| 工作台名称及当前项目上下文 | `sidebar.brand.name` | 展示本地化工作台名 |
-| 项目概览、代码仓库、知识库导航 | `sidebar.panellist` | 注册三个 root 面板项，并为每项注册对应 `main` keyed 内容 |
-| 代码仓库数量 | `sidebar.panellist.trailing` | 在“代码仓库”面板行显示不可交互的数量 |
-| 工作项筛选、搜索、分页列表 | `sidebar.workspaces` | 注册 Gitee 浏览器作为整个 Workspace/Session 浏览区的 occupant |
-| Gitee 用户账号菜单 | `sidebar.footer.action` | 按原生 `wide` 状态显示账号菜单 |
+| Gitee 图标 | `sidebar.brand.mark` | 始终注册，使用现有 `GiteeIcon`，遵从 DSH 提供的尺寸 |
+| 工作台名称及当前项目上下文 | `sidebar.brand.name` | 始终注册，展示本地化工作台名 |
+| 项目概览导航 | `sidebar.panellist` | 前置阶段和项目工作台均显示，对应 `main` keyed 内容在前置阶段显示引导/恢复页面 |
+| 代码仓库、知识库导航 | `sidebar.panellist` | 仅在进入项目工作台后注册，对应同 ID 的 `main` keyed 内容 |
+| 代码仓库数量 | `sidebar.panellist.trailing` | 仅在工作台就绪时，在“代码仓库”面板行显示不可交互的数量 |
+| 工作项筛选、搜索、分页列表 | `sidebar.workspaces` | 仅在工作台就绪时注册 Gitee 浏览器作为整个 Workspace/Session 浏览区的 occupant |
+| Gitee 用户账号菜单 | `sidebar.footer.action` | 始终注册，按原生 `wide` 状态显示账号菜单 |
 | DSH 设置 | `sidebar.settings` | 不注册 Gitee occupant，保留原生设置入口 |
 
 ## 面板和路由
 
-项目概览面板沿用现有 `gitee-workbench` ID。它在 OAuth、企业、令牌、项目选择及本地目录绑定阶段显示现有引导视图；进入项目后显示当前项目概览。代码仓库面板展示项目关联仓库。知识库面板保留为独立占位面板，待知识库页面能力进入后再接入实际内容。
+项目概览面板沿用现有 `gitee-workbench` ID。完成前置引导并进入项目后，它显示当前项目概览。代码仓库面板展示项目关联仓库。知识库面板保留为独立占位面板，待知识库页面能力进入后再接入实际内容。
 
-工作台处于设置/恢复流程时，布局选中项目概览面板。项目工作台恢复成功后，布局仍按现有行为切到 DSH 原生会话视图。选择工作项时也切回会话并打开 Gitee 右栏。用户随时可从 `sidebar.panellist` 切换到三个 Gitee 主面板，其他插件的导航面板仍由 DSH `SidebarRoot` 收集和显示。
+恢复项目工作台时，状态保持在前置引导页面，直至成功读取项目。此阶段三个 Gitee 侧栏面板入口尚未注册，只有固定的项目概览入口承载设置页面。进入工作台时注册代码仓库和知识库面板及入口，布局默认选择 DSH Conversation。选择工作项时仍使用 DSH Conversation 并打开 Gitee 右栏。用户可从 `sidebar.panellist` 切换到三个 Gitee 主面板，其他插件的导航面板仍由 DSH `SidebarRoot` 收集和显示。
 
 “关联仓库”不是单个面板入口，也不是每个仓库各注册一个导航项。入口“代码仓库”对应一个主面板，项目关联仓库列表在该主面板中展示；导航行尾可用 `sidebar.panellist.trailing` 显示仓库数量。
 
@@ -43,8 +44,8 @@ Gitee occupant 使用 DSH 传入的 `wide`、`expandSidebar` 和 `useSectionScro
 
 1. DSH 原生 `sidebar` occupant 生效，且 Gitee 不注册 `sidebar` 高优先级替代项。
 2. DSH 品牌行显示 Gitee 图标和工作台名称，折叠状态由 DSH 自身处理。
-3. DSH 原生导航中显示“项目概览”“代码仓库”“知识库”，点击后能切换到对应 Gitee `main` 面板。
+3. 前置阶段显示项目概览并隐藏代码仓库和知识库入口。进入项目工作台后，DSH 原生导航显示三个面板入口，点击后能切换到对应 Gitee `main` 面板。
 4. 代码仓库面板展示当前项目关联仓库，导航项可以显示仓库数量。
-5. Gitee 工作项筛选、搜索、加载和本地关联会话位于 `sidebar.workspaces` 区域。
+5. 前置引导阶段在左侧栏之外呈现四步进度和当前表单。项目工作台内的工作项筛选、搜索及分页列表位于 `sidebar.workspaces` 区域。
 6. DSH 设置入口和其他插件通过 `sidebar.panellist` 注册的面板继续可用。
 7. 工作项选择仍能打开 DSH 会话视图及 Gitee 右栏。

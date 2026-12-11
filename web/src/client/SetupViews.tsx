@@ -19,6 +19,7 @@ import type { PropsRenderFactories, TranslateNS } from '@deepseek-ai/dsh-client-
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { OAUTH_CALLBACK_PATH } from './api.ts'
 import { cx } from './cx.ts'
+import type { FailureKind } from './types.ts'
 import type { NS } from './locales.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import css from './SetupViews.module.css'
@@ -47,6 +48,46 @@ function FailureBanner({ message }: { readonly message: string }) {
       <IconWarningOutlineRegular size={16} />
       <span>{message}</span>
     </div>
+  )
+}
+
+/** Assign the current setup or recovery state to its step in the four-part entry flow. */
+function currentSetupStep(phase: string, failureKind: FailureKind | undefined): number {
+  if (phase === 'enterprises') return 1
+  if (phase === 'mcp-token' || phase === 'programs') return 2
+  if (phase === 'bind-directory') return 3
+  if (phase === 'recovery-error' && failureKind === 'unauthorized') return 0
+  if (phase === 'recovery-error' && (failureKind === 'mcp-token-required' || failureKind === 'forbidden' || failureKind === 'not-found')) return 2
+  if (phase === 'recovery-error' || phase === 'recovering') return 3
+  return 0
+}
+
+/** Render setup progress beside the active view so it never occupies a sidebar slot. */
+function SetupProgress({ activeStep, t }: { readonly activeStep: number; readonly t: SetupViewsProps['t'] }) {
+  const steps = [
+    t('setupStepConnect'),
+    t('setupStepEnterprise'),
+    t('setupStepProject'),
+    t('setupStepDirectory'),
+  ]
+
+  return (
+    <ol className={css.progress} aria-label={t('setupProgress')}>
+      {steps.map((label, index) => (
+        <li
+          key={label}
+          className={cx(
+            css.progressStep,
+            index === activeStep && css.progressStepCurrent,
+            index < activeStep && css.progressStepDone,
+          )}
+          aria-current={index === activeStep ? 'step' : undefined}
+        >
+          <span className={css.progressNumber}>{index + 1}</span>
+          <span className={css.progressLabel}>{label}</span>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -89,11 +130,13 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     ? `${window.location.origin}${OAUTH_CALLBACK_PATH}`
     : OAUTH_CALLBACK_PATH
   const { copied: callbackCopied, onCopy: copyCallback } = useClipboardCopy(callbackUrl)
+  const activeStep = currentSetupStep(snap.phase, snap.recoveryError?.kind)
 
   if (snap.phase === 'booting' || snap.phase === 'recovering') {
     return (
       <section className={css.stage} aria-busy="true">
         <div className={css.card}>
+          <SetupProgress activeStep={activeStep} t={t} />
           <div className={css.header}>
             <span className={css.kicker}>{t('brandSubtitle')}</span>
             <h1 className={css.title}>{t('panel')}</h1>
@@ -113,6 +156,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     return (
       <section className={css.stage}>
         <div className={css.card}>
+          <SetupProgress activeStep={activeStep} t={t} />
           <div className={css.header}>
             <div className={css.kickerRow}>
               <span className={css.kicker}>{t('brandSubtitle')}</span>
@@ -167,6 +211,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     return (
       <section className={css.stage}>
         <div className={css.card}>
+          <SetupProgress activeStep={activeStep} t={t} />
           <div className={css.header}>
             <div className={css.kickerRow}>
               <span className={css.kicker}>{t('brandSubtitle')}</span>
@@ -236,6 +281,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     return (
       <section className={css.stage}>
         <div className={css.card}>
+          <SetupProgress activeStep={activeStep} t={t} />
           <div className={css.header}>
             <div className={css.kickerRow}>
               <span className={css.kicker}>{t('brandSubtitle')}</span>
@@ -363,6 +409,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     return (
       <section className={css.stage}>
         <div className={cx(css.card, css.cardWide)}>
+          <SetupProgress activeStep={activeStep} t={t} />
           <div className={css.header}>
             <div className={css.kickerRow}>
               <span className={css.kicker}>{snap.selectedEnterprise?.name ?? t('brandSubtitle')}</span>
@@ -441,6 +488,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   return (
     <section className={css.stage}>
       <div className={css.card}>
+        <SetupProgress activeStep={activeStep} t={t} />
         <div className={css.header}>
           <div className={css.kickerRow}>
             <span className={css.kicker}>{snap.selectedEnterprise?.name}</span>
