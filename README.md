@@ -10,11 +10,11 @@
 - [`docs/pre-workbench-onboarding-design.md`](docs/pre-workbench-onboarding-design.md) 说明四步配置如何作为项目工作台之前的前置引导流程呈现。
 - [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
 
-该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏和设置面板。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置面板中的 Gitee 分区用于账号和企业令牌设置，配置会禁用 DeepSeek 账号登录，但保留其他原生设置分区及 API Key 模型配置。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
 
 ## 本机启动
 
-先构建 Host 和 Web 插件，再通过 DSH 的 Web profile 加载本目录的 Cordis overlay。需要 Node.js 24：
+先构建 Host 和 Web 插件，再通过 DSH 的 Web profile 加载本目录的 Cordis overlay。Profile 已通过 `gitee-ent-workbench-host` 与 `gitee-ent-workbench-web` 本地链接加载插件，因此 overlay 仅调整插件配置，不要重复插入插件条目。需要 Node.js 24：
 
 ```sh
 PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node gitee-ent-workbench/web/scripts/build.mjs
@@ -22,7 +22,7 @@ PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node dsh/node_mod
 (
   cd dsh &&
   PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" \
-    node --import tsx/esm apps/cli/src/bin.ts web \
+    node --import tsx/esm apps/cli/src/bin.ts --profile web \
     --patch "$PWD/../gitee-ent-workbench/cordis.patch.yml" --no-open
 )
 ```

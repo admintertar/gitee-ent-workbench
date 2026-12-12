@@ -1,4 +1,4 @@
-/** Bottom-left sidebar user & settings launcher mirroring DSH AccountMenu. */
+/** Gitee account launcher occupying DSH's native account-menu position. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ICON_REGULAR_STROKE,
@@ -10,15 +10,18 @@ import {
   type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { cx } from './cx.ts'
+import type { SettingsLauncherOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { NS } from './locales.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import css from './GiteeAccountLauncher.module.css'
 
 export interface GiteeAccountLauncherProps {
   readonly wide?: boolean
+  readonly settingsOpen?: boolean
+  readonly settingsShortcut?: SettingsLauncherOwnerProps['settingsShortcut']
   readonly store: WorkbenchStore
   readonly t: TranslateNS<typeof NS>
+  readonly openSettings?: SettingsLauncherOwnerProps['openSettings']
 }
 
 function LogoutIcon() {
@@ -46,13 +49,18 @@ function safeAvatarUrl(raw: string | null | undefined): string | undefined {
 
 export function GiteeAccountLauncher({
   wide,
+  settingsOpen = false,
+  settingsShortcut,
   store,
   t,
+  openSettings,
 }: GiteeAccountLauncherProps) {
   const snap = useWorkbenchSnapshot(store)
   const [open, setOpen] = useState(false)
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | undefined>()
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const settingsWasOpen = useRef(false)
+  const inset = snap.user !== null && wide === true
 
   const signedIn = snap.user !== null
   const displayName = snap.user?.name?.trim() || snap.user?.login || t('accountGuest')
@@ -64,6 +72,11 @@ export function GiteeAccountLauncher({
     setFailedAvatarUrl(undefined)
   }, [snap.user?.avatarUrl])
 
+  useEffect(() => {
+    if (settingsOpen && !settingsWasOpen.current) setOpen(false)
+    settingsWasOpen.current = settingsOpen
+  }, [settingsOpen])
+
   const closeMenu = useCallback(() => {
     setOpen(false)
   }, [])
@@ -72,11 +85,11 @@ export function GiteeAccountLauncher({
     setOpen(false)
     if (id === 'settings') {
       triggerRef.current?.focus()
-      store.setSettingsModalOpen(true)
+      openSettings?.('gitee-account')
     } else if (id === 'logout') {
       void store.logout()
     }
-  }, [store])
+  }, [openSettings, store])
 
   const projectChoices = snap.programs.length > 0 && snap.menuChoiceEnterpriseId === (snap.selectedEnterprise?.id ?? snap.activeProject?.enterprise.id)
     ? snap.programs.map(program => {
@@ -114,7 +127,7 @@ export function GiteeAccountLauncher({
       id: 'settings',
       label: t('accountSettings'),
       icon: <IconSettingsOutlineRegular size={14} />,
-      shortcut: { keys: ['⌘', ','], aria: 'Meta+Comma' },
+      ...(settingsShortcut === undefined ? {} : { shortcut: settingsShortcut }),
     },
     ...(signedIn
       ? [
@@ -161,7 +174,7 @@ export function GiteeAccountLauncher({
   }
 
   return (
-    <div className={cx(css.root, wide === false && css.rootCollapsed)}>
+    <div className={css.root} data-inset={inset}>
       <Menu
         open={open}
         side="top"

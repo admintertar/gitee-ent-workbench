@@ -4,7 +4,7 @@
 
 保留 DSH `ui-sidebar` 提供的侧栏外壳和插槽组合，让进入项目工作台后的 Gitee 界面使用原生品牌区、面板导航、内容区和底部操作区。侧栏折叠、导航按钮、设置入口及其他插件注册的面板继续由 DSH 渲染。OAuth、企业/项目选择、MCP 令牌和本地目录绑定属于进入工作台前的引导阶段，详见[前置引导页设计](pre-workbench-onboarding-design.md)。
 
-项目工作台阶段的 Gitee 侧栏内容按 DSH 插槽职责拆分。进入项目工作台后，`sidebar.panellist` 显示“项目概览”“代码仓库”“知识库”三个入口，每个入口对应同 ID 的 `main` keyed slot。它们按 DSH 面板规则默认显示，仍可由已启用的面板自定义功能取消固定。前置阶段只显示固定的“项目概览”入口，且仍由该 `main` keyed slot 承载引导/恢复页面。`sidebar.workspaces` 由 Gitee 工作项浏览器占用，替换默认 Workspace/Session 浏览器，但仅在项目准备完成后显示。该替换是明确的产品决定，DSH 侧栏外壳、其他面板注册和底部设置保持在原生实现中。四步配置流程不会渲染在这些侧栏槽位中。
+项目工作台阶段的 Gitee 侧栏内容按 DSH 插槽职责拆分。进入项目工作台后，`sidebar.panellist` 显示“项目概览”“代码仓库”“知识库”三个入口，每个入口对应同 ID 的 `main` keyed slot。它们按 DSH 面板规则默认显示，仍可由已启用的面板自定义功能取消固定。前置阶段只显示固定的“项目概览”入口，且仍由该 `main` keyed slot 承载引导/恢复页面。`sidebar.workspaces` 由 Gitee 工作项浏览器占用，替换默认 Workspace/Session 浏览器，但仅在项目准备完成后显示。该替换是明确的产品决定，DSH 侧栏外壳、其他面板注册和 DSH 原生设置面板保持在原生实现中。DSH 账号菜单插件在工作台 Profile 中禁用，由 Gitee 菜单通过原生设置入口管理 Gitee 账号和企业令牌。其他 DSH 设置分区继续显示，DeepSeek 账号登录与账号专属模型不加载，模型 API Key 设置继续保留。四步配置流程不会渲染在侧栏槽位中。
 
 ## 插槽映射
 
@@ -16,8 +16,9 @@
 | 代码仓库、知识库导航 | `sidebar.panellist` | 仅在进入项目工作台后注册，对应同 ID 的 `main` keyed 内容 |
 | 代码仓库数量 | `sidebar.panellist.trailing` | 仅在工作台就绪时，在“代码仓库”面板行显示不可交互的数量 |
 | 工作项筛选、搜索、分页列表 | `sidebar.workspaces` | 仅在工作台就绪时注册 Gitee 浏览器作为整个 Workspace/Session 浏览区的 occupant |
-| Gitee 用户账号菜单 | `sidebar.footer.action` | 始终注册，按原生 `wide` 状态显示账号菜单 |
-| DSH 设置 | `sidebar.settings` | 不注册 Gitee occupant，保留原生设置入口 |
+| Gitee 用户账号菜单 | `settings.launcher` | Gitee 菜单占据 DSH 设置页内置的账号 launcher 插槽，提供账号入口、Gitee 设置分区及项目切换 |
+| Gitee 账号与 MCP 企业令牌 | `settings.section`、`settings.section.icon` | 使用 DSH 原生设置导航和 Factory 页面；Gitee 账号分区 id 与图标 id 均为 `gitee-account` |
+| DSH 设置外壳 | `sidebar.settings` | 不注册 Gitee occupant，保留原生 `ui-settings-general` 外壳和其他设置分区 |
 
 ## 面板和路由
 
@@ -38,7 +39,8 @@ Gitee occupant 使用 DSH 传入的 `wide`、`expandSidebar` 和 `useSectionScro
 - 不再注册高优先级 `sidebar` 覆盖组件。
 - 不再用 Gitee 组件自绘原生品牌行、侧栏开关、折叠轨道或设置位置。
 - 不更改 DSH `ui-sidebar` 契约或修改 DSH 源码。
-- 本次只调整左侧栏集成，现有右栏实现不在本设计范围内。
+- 不用独立 Gitee 弹窗复制原生 DSH 设置页面。
+- Gitee Profile 禁用 DeepSeek 账号登录和账号专属模型，并保留原生设置面板及 API Key 模型配置。
 
 ## 验收标准
 
@@ -47,5 +49,7 @@ Gitee occupant 使用 DSH 传入的 `wide`、`expandSidebar` 和 `useSectionScro
 3. 前置阶段显示项目概览并隐藏代码仓库和知识库入口。进入项目工作台后，DSH 原生导航显示三个面板入口，点击后能切换到对应 Gitee `main` 面板。
 4. 代码仓库面板展示当前项目关联仓库，导航项可以显示仓库数量。
 5. 前置引导阶段在左侧栏之外呈现四步进度和当前表单。项目工作台内的工作项筛选、搜索及分页列表位于 `sidebar.workspaces` 区域。
-6. DSH 设置入口和其他插件通过 `sidebar.panellist` 注册的面板继续可用。
-7. 工作项选择仍能打开 DSH 会话视图及 Gitee 右栏。
+6. Gitee 菜单中的“Gitee 设置”和右栏令牌入口均通过 DSH 原生设置壳打开同一个 `gitee-account` 分区。
+7. DSH 其他设置分区和其他插件通过 `sidebar.panellist` 注册的面板继续可用。
+8. DSH 登录、账号余额和账号专属模型界面不显示，API Key 模型设置继续可用。
+9. 工作项选择仍能打开 DSH 会话视图及 Gitee 右栏。

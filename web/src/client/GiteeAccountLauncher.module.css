@@ -1,13 +1,10 @@
 .root {
-  flex: none;
-  width: 100%;
+  flex: 1;
   min-width: 0;
 }
 
-.rootCollapsed {
-  width: auto;
-  display: flex;
-  justify-content: center;
+.root[data-inset='true'] {
+  margin-inline: 2px;
 }
 
 .anchor {
@@ -19,23 +16,25 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: 40px;
-  gap: 10px;
-  padding: 6px 10px;
+  height: 44px;
+  gap: 8px;
+  padding: 6px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   box-sizing: border-box;
   border: 0;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   border-radius: var(--dsw-radius-md);
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 20px;
   text-align: left;
   cursor: pointer;
 }
 
 .trigger[data-signed-in='true']:not([data-collapsed='true']) {
-  background: var(--dsw-alias-card-fill);
+  padding: 6px;
+  border-inline: 0;
 }
 
 .trigger[data-open='true'] {
@@ -43,11 +42,18 @@
 }
 
 .trigger[data-collapsed='true'] {
+  box-sizing: border-box;
   width: 36px;
   height: 36px;
   justify-content: center;
   gap: 0;
   padding: 0;
+  border-inline: 0;
+}
+
+.trigger[data-signed-in='false']:not([data-collapsed='true']) {
+  height: 32px;
+  line-height: 20px;
 }
 
 @media (hover: hover) {

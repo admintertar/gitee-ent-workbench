@@ -184,7 +184,7 @@ export function GiteeRightbar({ width, canShow, store, t }: GiteeRightbarProps) 
           {snap.mcpTokenConfigured ? t('rightCardMcpReady') : t('rightCardMcpMissing')}
         </p>
         <div className={css.actionRow}>
-          <Button variant="outline" size="sm" onClick={() => { store.setTokenModalOpen(true) }}>
+          <Button variant="outline" size="sm" onClick={() => { store.openSettings('gitee-account') }}>
             {t('navMcpSettings')}
           </Button>
         </div>

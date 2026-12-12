@@ -13,6 +13,7 @@ export default defineConfig({
       react: `${PRIMITIVES_NODE_MODULES}react`,
       'react-dom': `${PRIMITIVES_NODE_MODULES}react-dom`,
       '@testing-library/react': `${DSH_ROOT}node_modules/@testing-library/react`,
+      '@deepseek-ai/dsh-client-test-runtime': `${DSH_ROOT}packages/test-support/client-runtime/lib/index.js`,
       '@deepseek-ai/cordis': `${DSH_ROOT}vendor/cordis/src/index.ts`,
       '@deepseek-ai/dsh-client-store': `${DSH_ROOT}packages/client/store/src/index.ts`,
       '@deepseek-ai/dsh-client-ui-slots/client': `${DSH_ROOT}packages/client/ui-slots/src/client/index.ts`,

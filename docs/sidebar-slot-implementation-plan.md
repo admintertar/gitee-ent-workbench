@@ -2,7 +2,7 @@
 
 **Goal:** 将 Gitee 工作台接入 DSH 原生左侧栏插槽，保留原生侧栏和其他插件面板，并将三个 Gitee 主面板加入 DSH 导航。
 
-**Architecture:** 移除 Gitee 对 `sidebar` 与 `shell.leading` 的遮蔽注册。通过 DSH 已声明的品牌、导航、Workspace 浏览区和底部操作插槽组合 Gitee UI。将现有引导/工作台主页面扩展成项目概览、代码仓库和知识库三个 `main` keyed slot。
+**Architecture:** 移除 Gitee 对 `sidebar` 与 `shell.leading` 的遮蔽注册。通过 DSH 已声明的品牌、导航、Workspace 浏览区及设置账号入口和页面插槽组合 Gitee UI。Gitee 账号菜单替代原生账号菜单，Gitee 账号和 MCP 企业令牌页面使用 DSH 原生设置面板。将现有引导/工作台主页面扩展成项目概览、代码仓库和知识库三个 `main` keyed slot。
 
 **Tech Stack:** React 19、TypeScript、DSH `ui-slots`、DSH `ui-sidebar`、Vitest、Testing Library。
 
@@ -37,11 +37,19 @@
 
 1. 创建 `sidebar.brand.mark` occupant，使用 `GiteeIcon` 并遵循插槽传入尺寸。
 2. 创建 `sidebar.brand.name` occupant，显示工作台名称及非交互式当前项目上下文。
-3. 为 `sidebar.footer.action` 创建轻量包装组件，将 DSH 的 `wide` 状态传给现有 `GiteeAccountLauncher`。
+3. 将 Gitee 账号菜单迁入 DSH 原生设置 `settings.launcher`，沿用原生 `wide`、`settingsOpen`、快捷键和 `openSettings` 属性。
 4. 将现有工作项区域改造为 `sidebar.workspaces` occupant，移除自绘 `<aside>`、品牌栏、折叠窄轨和账号底栏，保留 stepper、筛选、搜索、工作项列表及关联会话。
 5. 使用 DSH `sidebar.workspaces` 的 `useSectionScroller` 将工作项列表绑定到原生侧栏滚动交接机制。
 6. 在 `index.ts` 注册品牌和 footer slots，并移除 `sidebar` 与 `shell.leading` 的高优先级覆盖。保留当前 `rightbar` 实现。
-7. 增加注册测试，确保 Gitee 注册品牌、工作区 occupant 和 footer action，不注册 `sidebar` 覆盖。
+7. 增加注册测试，确保 Gitee 注册品牌和工作区 occupant，不注册 `sidebar` 覆盖，也不注册 footer account action。
+
+## Task 2b: 复用 DSH 原生设置与账号入口
+
+1. 使用 `settings.launcher` 渲染现有 Gitee 账号菜单，并从 DSH 传入的 `openSettings('gitee-account')` 导航至 Gitee 设置页。
+2. 使用 `settings.section` 和同 ID 的 `settings.section.icon` 注册 Gitee 账号与 MCP 企业令牌页。
+3. 通过 DSH 原生设置外壳隐藏原生账号登录、账号通知与账号专属模型，保留其余设置页及 DeepSeek API Key 模型配置。
+4. 将右侧栏 MCP 配置入口接入同一 Gitee 设置分区；移除自建设置模态框与令牌覆盖层。
+5. 验证在不同插件加载顺序下 Gitee 设置入口等待 DSH 原生插槽声明后注册，并确认其他设置分区仍由 DSH 原生工厂页面渲染。
 
 ## Task 3: 注册三个导航项和主面板内容
 
@@ -58,7 +66,7 @@
 3. 将现有 `WorkbenchPage` 作为项目概览面板，setup 时显示带四步进度的引导视图，工作台时显示项目基本信息和汇总信息。
 4. 增加代码仓库主面板并展示当前项目关联仓库、路径和可用链接。
 5. 增加知识库主面板占位内容。
-6. 测试 setup/recovery 时只显示项目概览、进入工作台后三个 `main` ID 与导航注册 ID 一致、退出账号后清除项目面板导航，并确保账号菜单能从 DSH footer action 正常打开。
+6. 测试 setup/recovery 时只显示项目概览、进入工作台后三个 `main` ID 与导航注册 ID 一致、退出账号后清除项目面板导航，并确保账号菜单能从 DSH 原生账号设置入口正常打开。
 
 ## Task 4: 更新文档并完成验证
 

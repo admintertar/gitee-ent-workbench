@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -9,15 +9,14 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
 import { GiteeRightbar } from '../src/client/GiteeRightbar.tsx'
-import { GiteeSettingsModal } from '../src/client/GiteeSettingsModal.tsx'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
-import { GiteeBrandMark, GiteeBrandName, GiteeFooterAction } from '../src/client/GiteeSidebarSlots.tsx'
+import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
+import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
 import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
 import { buildWorkItemPrompt } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
-import { TokenModalOverlay } from '../src/client/TokenModalOverlay.tsx'
 import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
 import {
   AUTO_REFRESH_INTERVAL_MS,
@@ -89,6 +88,8 @@ function HarnessFrame({
   sessions,
   dict,
   renderFactorySlot,
+  showAccountLauncher,
+  openNativeSettings,
 }: {
   readonly store: WorkbenchStore
   readonly bridge: WorkbenchBridge
@@ -96,7 +97,10 @@ function HarnessFrame({
   readonly sessions: SessionListState
   readonly dict: Record<WorkbenchLocaleKey, string> | undefined
   readonly renderFactorySlot: ((name: string, props: Record<string, unknown>) => unknown) | undefined
+  readonly showAccountLauncher: boolean | undefined
+  readonly openNativeSettings: ((sectionId?: string) => void) | undefined
 }) {
+  const [settingsSectionId, setSettingsSectionId] = useState<string>()
   const t = makeT(dict)
   const useWorkspaces = ((selector: (s: WorkspaceSnapshot) => unknown) => selector(workspaces)) as never
   const useSessions = ((selector: (s: SessionListState) => unknown) => selector(sessions)) as never
@@ -121,6 +125,28 @@ function HarnessFrame({
     <div>
       <GiteeBrandMark size={24} />
       <GiteeBrandName store={store} t={t} />
+      {showAccountLauncher ? (
+        <GiteeAccountSettingsLauncher
+          wide={true}
+          settingsOpen={settingsSectionId !== undefined}
+          settingsShortcut={{ keys: ['⌘', ','], aria: 'Meta+Comma' }}
+          openSettings={(sectionId) => {
+            openNativeSettings?.(sectionId)
+            setSettingsSectionId(sectionId ?? 'general')
+          }}
+          openOnboarding={() => {}}
+          store={store}
+          t={t}
+        />
+      ) : null}
+      {settingsSectionId === 'gitee-account' ? (
+        <div role="region" aria-label="Gitee 设置页容器">
+          <GiteeAccountSettingsSection close={() => { setSettingsSectionId(undefined) }} store={store} t={t} />
+        </div>
+      ) : settingsSectionId === 'models' ? (
+        <div role="region" aria-label="模型">原生设置项：models</div>
+      ) : null}
+      {showAccountLauncher ? <button type="button" onClick={() => { store.openSettings('models') }}>打开原生模型设置</button> : null}
       <GiteeSidebar
         store={store}
         bridge={bridge}
@@ -132,7 +158,6 @@ function HarnessFrame({
         useSessions={useSessions}
         {...sharedRuntime}
       />
-      <GiteeFooterAction store={store} t={t} wide={true} />
       <WorkbenchPage
         store={store}
         bridge={bridge}
@@ -155,20 +180,6 @@ function HarnessFrame({
         useSessions={useSessions}
         {...sharedRuntime}
       />
-      <TokenModalOverlay
-        store={store}
-        bridge={bridge}
-        t={t}
-      />
-      <GiteeSettingsModal
-        store={store}
-        bridge={bridge}
-        t={t}
-        useWorkspaces={useWorkspaces}
-        useSessions={useSessions}
-        {...sharedRuntime}
-        renderFactorySlot={((renderFactorySlot ?? (() => null)) as never)}
-      />
     </div>
   )
 }
@@ -180,6 +191,8 @@ function renderWorkbenchFrame(
     sessions?: SessionListState
     dict?: Record<WorkbenchLocaleKey, string>
     renderFactorySlot?: (name: string, props: Record<string, unknown>) => unknown
+    showAccountLauncher?: boolean
+    openNativeSettings?: (sectionId?: string) => void
   } = {},
 ) {
   const store = createWorkbenchStore(bridge)
@@ -191,6 +204,8 @@ function renderWorkbenchFrame(
       sessions={options.sessions ?? emptySessions}
       dict={options.dict}
       renderFactorySlot={options.renderFactorySlot}
+      showAccountLauncher={options.showAccountLauncher}
+      openNativeSettings={options.openNativeSettings}
     />,
   )
   return { store, ...view }
@@ -659,7 +674,7 @@ describe('gitee-ent-workbench-web', () => {
         'src/client/SetupViews.module.css',
         'src/client/GiteeSidebar.module.css',
         'src/client/GiteeAccountLauncher.module.css',
-        'src/client/GiteeSettingsModal.module.css',
+        'src/client/GiteeAccountSettingsSection.module.css',
         'src/client/GiteeRightbar.module.css',
       ]),
     )
@@ -690,8 +705,8 @@ describe('gitee-ent-workbench-web', () => {
     const trailingPanelEntryIds = new Set<string>()
     const declarationListeners = new Map<string, Array<() => void>>()
     const declaredSlots = new Set([
-      'sidebar.brand.mark', 'sidebar.brand.name', 'sidebar.workspaces', 'sidebar.footer.action',
-      'rightbar', 'shell.overlay',
+      'sidebar.brand.mark', 'sidebar.brand.name', 'sidebar.workspaces', 'settings.launcher',
+      'sidebar.settings', 'settings.section', 'settings.section.icon', 'rightbar', 'shell.overlay',
     ])
     const waitingRegistrations = new Map<string, Set<() => void>>()
     let workbenchStore: WorkbenchStore | undefined
@@ -835,12 +850,17 @@ describe('gitee-ent-workbench-web', () => {
       'gitee-workbench',
     ])
     expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')?.priority).toBe(-100)
+    declareSlot('sidebar.settings')
+    await vi.waitFor(() => { expect(registerSpecs.some(spec => spec.name === 'settings.launcher')).toBe(true) })
     declareSlot('sidebar.workspaces')
     await vi.waitFor(() => { expect(workbenchStore).toBeDefined() })
-    expect(registerSpecs.filter(spec => spec.name === 'shell.overlay').map(spec => spec.id)).toEqual([
-      'gitee-workbench.mcp-token',
-      'gitee-workbench.settings',
-    ])
+    expect(registerSpecs.find(spec => spec.name === 'settings.launcher')?.priority).toBeUndefined()
+    expect(registerSpecs.filter(spec => spec.name === 'settings.section').map(spec => ({
+      id: spec.id,
+      label: typeof spec.label === 'function' ? spec.label() : spec.label,
+    }))).toEqual([{ id: 'gitee-account', label: 'giteeAccountSettingsTitle' }])
+    expect(registerSpecs.filter(spec => spec.name === 'settings.section.icon').map(spec => spec.id)).toEqual(['gitee-account'])
+    expect(registerSpecs.filter(spec => spec.name === 'shell.overlay')).toEqual([])
 
     await workbenchStore!.chooseEnterprise({ id: 11, name: 'Acme Corp' })
     expect(workbenchStore!.getSnapshot().phase).toBe('mcp-token')
@@ -932,139 +952,64 @@ describe('gitee-ent-workbench-web', () => {
     })
   })
 
-  it('renders user avatar in bottom-left pill menu with 设置, 切换项目, 切换企业, and 退出登录', async () => {
+  it('routes the Gitee account menu through DSH native settings and preserves other settings', async () => {
     savePersistedState({
-      recentProject: {
-        enterpriseId: 11,
-        enterpriseName: 'Acme Corp',
-        programId: 22,
-        programName: 'Unified Platform',
-      },
-      bindings: {
-        '11:22': {
-          enterpriseId: 11,
-          programId: 22,
-          localRootPath: '/Users/dev/unified-platform',
-          workspaceId: 'ws-1',
-          updatedAt: '2026-12-11T05:00:00.000Z',
-        },
-      },
+      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
+      bindings: { '11:22': { enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform', workspaceId: 'ws-1', updatedAt: '2026-12-11T05:00:00.000Z' } },
     })
 
     const calls: string[] = []
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    let mcpTokenConfigured = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       calls.push(url)
-      if (url === '/gitee-ent-workbench/api/status') {
-        return makeJsonResponse({
-          connected: true,
-          user: { id: 7, login: 'rose', name: '/:rose', avatarUrl: 'https://gitee.com/assets/rose.png' },
-          oauthExpiresAt: '2026-12-11T07:30:00.000Z',
-          mcpTokenConfigured: true,
-        })
-      }
-      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') {
-        return makeJsonResponse({
-          program: { id: 22, name: 'Unified Platform' },
-          repositories: [],
-          loadedAt: '2026-12-11T05:31:00.000Z',
-          cached: false,
-        })
-      }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
-        return makeJsonResponse({
-          issues: [],
-          page: 1,
-          perPage: 50,
-          hasMore: false,
-          loadedAt: '2026-12-11T05:31:00.000Z',
-          cached: false,
-        })
-      }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs?')) {
-        return makeJsonResponse({ programs: [{ id: 22, name: 'Unified Platform' }] })
-      }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises?')) {
-        return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })
-      }
-      if (url === '/gitee-ent-workbench/api/oauth/logout') {
-        return makeJsonResponse({ ok: true })
-      }
+      if (url === '/gitee-ent-workbench/api/status') return makeJsonResponse({ connected: true, user: { id: 7, login: 'rose', name: '/:rose', avatarUrl: 'https://gitee.com/assets/rose.png' }, oauthExpiresAt: '2026-12-11T07:30:00.000Z', mcpTokenConfigured })
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({ program: { id: 22, name: 'Unified Platform' }, repositories: [], loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) return makeJsonResponse({ issues: [{ id: 501, ident: 'TASK-501', title: 'Menu action item', issue_type: { category: 'task' } }], page: 1, perPage: 50, hasMore: false, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs?')) return makeJsonResponse({ programs: [{ id: 22, name: 'Unified Platform' }] })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises?')) return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })
+      if (url === '/gitee-ent-workbench/api/oauth/logout') return makeJsonResponse({ ok: true })
+      if (url === '/gitee-ent-workbench/api/mcp-credential' && init?.method === 'POST') { mcpTokenConfigured = true; return makeJsonResponse({ configured: true }) }
+      if (url === '/gitee-ent-workbench/api/mcp-credential' && init?.method === 'DELETE') { mcpTokenConfigured = false; return makeJsonResponse({ configured: false }) }
       throw new Error(`Unexpected fetch: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    const renderedSettingsViews: Array<{ id: string }> = []
-    const sections = [
-      { id: 'account', order: -10, label: '账号与余额' },
-      { id: 'general', order: 0, label: '通用设置' },
-      { id: 'models', order: 10, label: '模型' },
-      { id: 'plugins', order: 15, label: '插件管理' },
-      { id: 'remote-connection', order: 25, label: '远程连接' },
-      { id: 'market', order: 30, label: '插件市场' },
-    ]
-    const bridge = makeBridge({
-      settingsSections: {
-        getSnapshot: () => sections,
-        subscribe: () => () => {},
-      },
-    })
-    const { container } = renderWorkbenchFrame(bridge, {
-      renderFactorySlot: (name, props) => {
-        if (name === 'settings.section.view') {
-          renderedSettingsViews.push({ id: String(props.id) })
-          return <div>{`section:${String(props.id)}`}</div>
-        }
-        return null
-      },
-    })
-
-    await screen.findByText('/:rose')
-    const avatarImg = container.querySelector('img[src="https://gitee.com/assets/rose.png"]')
-    expect(avatarImg).toBeTruthy()
-
+    const openNativeSettings = vi.fn()
+    const { container, store } = renderWorkbenchFrame(makeBridge(), { showAccountLauncher: true, openNativeSettings })
+    await screen.findByRole('heading', { name: 'Unified Platform' })
     const trigger = screen.getByRole('button', { name: '账号与工作台菜单' })
+    expect(container.querySelector('img[src="https://gitee.com/assets/rose.png"]')).toBeTruthy()
     fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Gitee 设置/ }))
-    const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('button', { name: 'Gitee账号与设置' })).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: '账号与余额' })).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: '插件管理' })).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: '远程连接' })).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: '插件市场' })).toBeNull()
-    expect(within(dialog).getByText('@rose')).toBeTruthy()
-    expect(within(dialog).getByText('Gitee 用户 ID')).toBeTruthy()
-    expect(within(dialog).getByRole('heading', { name: 'Gitee账号与设置' })).toBeTruthy()
-    expect(within(dialog).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN')).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: '清除已保存令牌' })).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: '退出登录' })).toBeNull()
-    expect(within(dialog).getByRole('button', { name: '通用设置' })).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: '模型' })).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole('button', { name: '通用设置' }))
-    expect(renderedSettingsViews[0]?.id).toBe('general')
-    fireEvent.click(within(dialog).getByRole('button', { name: '模型' }))
-    await within(dialog).findByText('section:models')
-    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(await screen.findByRole('menuitem', { name: 'Gitee 设置' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '切换项目' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '切换企业' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Gitee 设置' }))
+    expect(openNativeSettings).toHaveBeenCalledWith('gitee-account')
+    const section = await screen.findByRole('region', { name: 'Gitee账号与设置' })
+    expect(within(section).getByText('@rose')).toBeTruthy()
+    expect(within(section).getByText('Gitee 用户 ID · 7')).toBeTruthy()
+    expect(within(section).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN')).toBeTruthy()
+    expect(within(section).queryByRole('button', { name: '退出登录' })).toBeNull()
+    expect(within(section).queryByRole('button', { name: '切换项目' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '打开原生模型设置' }))
+    expect(openNativeSettings).toHaveBeenLastCalledWith('models')
+    expect((await screen.findByRole('region', { name: '模型' })).textContent).toBe('原生设置项：models')
+    store.openSettings('gitee-account')
+    expect(openNativeSettings).toHaveBeenLastCalledWith('gitee-account')
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Gitee 设置' }))
+    const giteeSettings = await screen.findByRole('region', { name: 'Gitee 设置页容器' })
+
+    fireEvent.change(within(giteeSettings).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN'), { target: { value: 'local-test-token' } })
+    fireEvent.click(within(giteeSettings).getByRole('button', { name: '保存企业令牌' }))
+    await within(giteeSettings).findByText('企业令牌已配置')
+    expect(calls).toContain('/gitee-ent-workbench/api/mcp-credential')
 
     fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('menuitem', { name: '切换项目' }))
-    const programChoice = await screen.findByRole('menuitem', { name: 'Unified Platform · 当前项目' })
-    expect(calls).toContain('/gitee-ent-workbench/api/enterprises/11/programs?page=1&per_page=50')
-    fireEvent.click(programChoice)
-    await waitFor(() => {
-      expect(calls).toContain('/gitee-ent-workbench/api/enterprises/11/programs/22')
-      expect(trigger.getAttribute('aria-expanded')).toBe('false')
-    })
-
-    fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('menuitem', { name: '切换企业' }))
-    const enterpriseChoice = await screen.findByRole('menuitem', { name: 'Acme Corp · 当前企业' })
-    expect(calls).toContain('/gitee-ent-workbench/api/enterprises?page=1&per_page=50')
-    fireEvent.click(enterpriseChoice)
-    await screen.findByRole('heading', { name: '选择企业项目' })
-
-    fireEvent.click(trigger)
-    fireEvent.click(await screen.findByRole('menuitem', { name: '退出登录' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
     expect(calls).toContain('/gitee-ent-workbench/api/oauth/logout')
   })

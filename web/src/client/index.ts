@@ -22,11 +22,10 @@ import {
 } from './GiteeMainPanels.tsx'
 import { GiteeRightbar } from './GiteeRightbar.tsx'
 import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
-import { GiteeSettingsModal, type SettingsSectionRow, type SettingsSectionsSource } from './GiteeSettingsModal.tsx'
+import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
 import { GiteeSidebar, type WorkbenchSlotInjected } from './GiteeSidebar.tsx'
-import { GiteeBrandMark, GiteeBrandName, GiteeFooterAction } from './GiteeSidebarSlots.tsx'
+import { GiteeBrandMark, GiteeBrandName } from './GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
-import { TokenModalOverlay } from './TokenModalOverlay.tsx'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
 import {
   createWorkbenchStore,
@@ -45,47 +44,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Client services required before mounting the Gitee workbench full UI replacement. */
+/** Client services required before mounting the Gitee workbench in native DSH surfaces. */
 export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace']
 
-function resolveSlotLabelText(label: unknown): string | undefined {
-  if (typeof label === 'string') return label
-  if (typeof label === 'function') {
-    const resolved = (label as () => unknown)()
-    return typeof resolved === 'string' ? resolved : undefined
-  }
-  return undefined
-}
-
-function createSettingsSectionsSource(ctx: Context): SettingsSectionsSource {
-  const compute = (): readonly SettingsSectionRow[] => ctx.slots.entries('settings.section')
-    .map(entry => ({
-      id: entry.options.id ?? '',
-      order: entry.options.order ?? 0,
-      label: resolveSlotLabelText(entry.options.label) ?? entry.options.id ?? '',
-    }))
-    .filter(row => row.id.length > 0)
-    .sort((a, b) => a.order - b.order)
-
-  let current = compute()
-  return {
-    getSnapshot: () => current,
-    subscribe: (listener: () => void) => {
-      const refresh = () => {
-        current = compute()
-        listener()
-      }
-      const offSlots = ctx.slots.subscribe('settings.section', refresh)
-      const offLocale = ctx.locale.subscribe(refresh)
-      return () => {
-        offSlots()
-        offLocale()
-      }
-    },
-  }
-}
-
-function createBridge(ctx: Context, settingsSections: SettingsSectionsSource): WorkbenchBridge {
+function createBridge(ctx: Context): WorkbenchBridge {
   return {
     api: createWorkbenchApi(),
     createWorkspace: input => ctx.workspaces.create(input),
@@ -95,19 +57,17 @@ function createBridge(ctx: Context, settingsSections: SettingsSectionsSource): W
     openRightbar: (track, fullscreen) => { ctx.layout.openRightbar(track, fullscreen) },
     closeRightbar: () => { ctx.layout.closeRightbar() },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
-    settingsSections,
   }
 }
 
-/** Fill DSH sidebar seats and mount the Gitee workbench panels and overlays. */
+/** Register Gitee content in native DSH sidebar, settings, and right-bar slots. */
 export function apply(ctx: Context): void {
   ctx.effect(
     () => ctx.locale.register(NS, { zh, en }),
     'gitee-ent-workbench-web: dictionaries',
   )
 
-  const settingsSections = createSettingsSectionsSource(ctx)
-  const bridge = createBridge(ctx, settingsSections)
+  const bridge = createBridge(ctx)
   const store = createWorkbenchStore(bridge)
   const slotInjected: WorkbenchSlotInjected = { store, bridge }
   const t = ctx.locale.bind(NS)
@@ -236,12 +196,27 @@ export function apply(ctx: Context): void {
     inject: () => slotInjected,
   }, GiteeSidebar))
 
-  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-    name: 'sidebar.footer.action',
-    id: 'gitee-account',
+  ctx.slots.inject('settings.launcher', () => ctx.slots.register({
+    name: 'settings.launcher',
     locale: NS,
     inject: () => slotInjected,
-  }, GiteeFooterAction))
+  }, GiteeAccountSettingsLauncher))
+
+  ctx.slots.inject('settings.section', function* () {
+    yield ctx.slots.register({
+      name: 'settings.section',
+      id: 'gitee-account',
+      order: -10,
+      label: () => t('giteeAccountSettingsTitle'),
+      locale: NS,
+      inject: () => slotInjected,
+    }, GiteeAccountSettingsSection)
+  })
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: 'gitee-account',
+    locale: NS,
+  }, GiteeSettingsIcon))
 
   ctx.slots.inject('rightbar', () => ctx.slots.register({
     name: 'rightbar',
@@ -249,18 +224,4 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: () => slotInjected,
   }, GiteeRightbar))
-
-  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay',
-    id: 'gitee-workbench.mcp-token',
-    locale: NS,
-    inject: () => slotInjected,
-  }, TokenModalOverlay))
-
-  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay',
-    id: 'gitee-workbench.settings',
-    locale: NS,
-    inject: () => slotInjected,
-  }, GiteeSettingsModal))
 }

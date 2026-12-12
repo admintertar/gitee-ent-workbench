@@ -5,7 +5,6 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { StartSessionOptions } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { toWorkbenchFailure, type WorkbenchApiClient } from './api.ts'
-import type { SettingsSectionsSource } from './GiteeSettingsModal.tsx'
 import { buildWorkItemPrompt } from './normalize.ts'
 import {
   loadPersistedState,
@@ -56,7 +55,6 @@ export interface WorkbenchBridge {
   readonly openRightbar: (track: boolean, fullscreen: boolean) => void
   readonly closeRightbar: () => void
   readonly toggleSidebar: () => void
-  readonly settingsSections?: SettingsSectionsSource | undefined
   readonly navigateExternal?: (url: string) => void
 }
 
@@ -93,8 +91,6 @@ export interface WorkbenchSnapshot {
   readonly busyAction: string | null
   readonly error: WorkbenchFailure | undefined
   readonly recoveryError: WorkbenchFailure | undefined
-  readonly tokenModalOpen: boolean
-  readonly settingsModalOpen: boolean
 }
 
 function consumeOAuthQueryNotice(): 'success' | 'failed' | undefined {
@@ -148,12 +144,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     busyAction: null,
     error: undefined,
     recoveryError: undefined,
-    tokenModalOpen: false,
-    settingsModalOpen: false,
   }
 
   const listeners = new Set<() => void>()
   let disposed = false
+  let settingsOpener: ((sectionId?: string) => void) | undefined
   let refreshTimer: number | undefined
   let issueQueryRevision = 0
   let initialPanelSyncComplete = false
@@ -510,8 +505,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
           projectData: undefined,
           issuePage: undefined,
           selectedWorkItemId: undefined,
-          tokenModalOpen: false,
-          settingsModalOpen: false,
           phase: 'oauth',
           busyAction: null,
         })
@@ -528,7 +521,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     await loadProgramsList(enterprise)
   }
 
-  const saveMcpToken = async (token: string, options: { readonly modal?: boolean } = {}): Promise<boolean> => {
+  const saveMcpToken = async (token: string): Promise<boolean> => {
     const trimmed = token.trim()
     if (!trimmed) {
       patchState({
@@ -547,16 +540,14 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       if (disposed) return false
       patchState({ mcpTokenConfigured: result.configured })
 
-      if (options.modal) {
-        patchState({ tokenModalOpen: false, busyAction: null })
-        if (state.activeProject !== undefined) {
-          await openProjectData(
-            state.activeProject.enterprise,
-            state.activeProject.program,
-            state.activeProject.binding,
-            { page: 1, refresh: true, mode: 'open' },
-          )
-        }
+      if (state.activeProject !== undefined) {
+        patchState({ busyAction: null })
+        await openProjectData(
+          state.activeProject.enterprise,
+          state.activeProject.program,
+          state.activeProject.binding,
+          { page: 1, refresh: true, mode: 'open' },
+        )
         return true
       }
 
@@ -592,7 +583,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     try {
       const result = await bridge.api.deleteMcpToken()
       if (disposed) return
-      patchState({ mcpTokenConfigured: result.configured, tokenModalOpen: false, busyAction: null })
+      patchState({ mcpTokenConfigured: result.configured, busyAction: null })
     } catch (err) {
       if (disposed) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })
@@ -812,8 +803,19 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     },
     dispose: () => {
       disposed = true
+      settingsOpener = undefined
       stopAutoRefresh()
       listeners.clear()
+    },
+    /** Connect the native DSH settings section opener while the account launcher is mounted. */
+    setSettingsOpener: (opener: ((sectionId?: string) => void) | undefined) => {
+      if (disposed) return
+      settingsOpener = opener
+    },
+    /** Open a DSH settings section from a Gitee workbench surface. */
+    openSettings: (sectionId?: string) => {
+      if (disposed) return
+      settingsOpener?.(sectionId)
     },
     bootstrap,
     startOAuth,
@@ -841,8 +843,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       patchState({ issueQuery, issuePage: undefined, issuesPageNumber: 0, busyAction: null, error: undefined })
     },
     setSelectedWorkItemId: (selectedWorkItemId: string | number | undefined) => { patchState({ selectedWorkItemId }) },
-    setTokenModalOpen: (tokenModalOpen: boolean) => { patchState({ tokenModalOpen }) },
-    setSettingsModalOpen: (settingsModalOpen: boolean) => { patchState({ settingsModalOpen }) },
     setError: (error: WorkbenchFailure | undefined) => { patchState({ error }) },
   }
 }
