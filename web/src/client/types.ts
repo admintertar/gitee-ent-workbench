@@ -63,8 +63,19 @@ export interface WorkItemSummary {
 export interface ProjectDataSnapshot {
   readonly program: ProgramSummary
   readonly repositories: readonly RepositorySummary[]
+  readonly overview?: ProjectOverviewSnapshot | undefined
   readonly loadedAt: string
   readonly cached: boolean
+}
+
+export interface ProjectOverviewSnapshot {
+  readonly totalCount?: number | undefined
+  readonly categoryCounts?: {
+    readonly requirement: number
+    readonly task: number
+    readonly bug: number
+  } | undefined
+  readonly raw: Record<string, unknown>
 }
 
 export interface IssuePageSnapshot {
@@ -73,13 +84,17 @@ export interface IssuePageSnapshot {
   readonly perPage: number
   readonly hasMore: boolean
   readonly totalCount?: number | undefined
-  readonly categoryCounts?: {
-    readonly requirement: number
-    readonly task: number
-    readonly bug: number
-  } | undefined
   readonly loadedAt: string
   readonly cached: boolean
+}
+
+export interface IssuePageCacheEntry {
+  readonly enterpriseId: number
+  readonly programId: number
+  readonly category: WorkItemCategory | 'all'
+  readonly search: string
+  readonly page: number
+  readonly snapshot: IssuePageSnapshot
 }
 
 export interface RecentProjectRef {

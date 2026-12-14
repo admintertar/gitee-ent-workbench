@@ -2,7 +2,7 @@
 
 Host 是 DSH 进程中的 Cordis 插件。它负责 OAuth 回调和可跨进程恢复的本机会话、Gitee 企业/项目数据 API、OAuth 会话与 MCP 企业令牌的本机凭证存储，以及 `mcp-gitee-ent` Server 的注册。
 
-路由、请求/响应字段、认证状态和项目数据缓存行为以[工作台 Web 流程与 Host 接口文档](../docs/web-flow-and-host-api.md)为准。
+路由、请求/响应字段、认证状态和项目数据读取行为以[工作台 Web 流程与 Host 接口文档](../docs/web-flow-and-host-api.md)为准。
 
 OAuth Client ID 与 Secret 可在 Host 插件配置中预设为 `oauthClientId` 和 `oauthClientSecret`。Secret 字段按敏感配置处理；状态接口只返回 Client ID 提示和 `oauthSecretConfigured` 布尔值。未预设 Secret 时，Web 页面要求用户输入。
 

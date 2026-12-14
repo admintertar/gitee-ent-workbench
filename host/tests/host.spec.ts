@@ -138,6 +138,12 @@ async function boot(
       return upstream.programHandler?.(call) ?? jsonResponse({ id: 22, name: 'Example Program' })
     }
     if (url.pathname === '/enterprises/11/programs/22/projects') return jsonResponse([{ id: 33, path: 'frontend' }])
+    if (url.pathname === '/enterprises/11/programs/22/overview') return jsonResponse({
+      issues_count: 114,
+      features_count: 1,
+      tasks_count: 101,
+      bugs_count: 12,
+    })
     if (url.pathname === '/enterprises/11/issue_types/program_issue_types') {
       return jsonResponse({
         total_count: 5,
@@ -150,20 +156,65 @@ async function boot(
         ],
       })
     }
+    if (url.pathname === '/enterprises/11/issue_types/enterprise_issue_types') {
+      return jsonResponse({ total_count: 1, data: [{ id: 114, title: '缺陷', category: 'bug' }] })
+    }
+    if (url.pathname === '/enterprises/11/issue_types/114/issue_states') {
+      return jsonResponse({ total_count: 1, data: [{ id: 900, title: '待处理' }] })
+    }
+    if (url.pathname === '/enterprises/11/issues') {
+      return jsonResponse({ total_count: 1, data: [{ id: 44, issue_type: { id: 114, title: '缺陷' } }] })
+    }
+    if (url.pathname === '/enterprises/11/members') {
+      return jsonResponse({ total_count: 1, data: [{ id: 7, username: 'workbench-user' }] })
+    }
+    if (url.pathname === '/enterprises/users') {
+      return jsonResponse({ id: 7, username: 'workbench-user' })
+    }
     if (url.pathname === '/enterprises/11/programs/22/issues') {
+      const category = url.searchParams.get('issue_type_category')
+      if (category !== null) {
+        const counts: Record<string, number> = { requirement: 1, task: 101, bug: 12 }
+        const totalCount = counts[category] ?? 0
+        if (category === 'bug') {
+          return jsonResponse({ total_count: totalCount, data: Array.from({ length: totalCount }, (_, index) => ({
+            id: 1400 + index,
+            ident: `BUG-${1400 + index}`,
+            title: `Defect ${index + 1}`,
+            issue_type: { category: 'bug', title: '缺陷' },
+          })).slice((Number(url.searchParams.get('page') ?? '1') - 1) * Number(url.searchParams.get('per_page') ?? '20'), Number(url.searchParams.get('page') ?? '1') * Number(url.searchParams.get('per_page') ?? '20')) })
+        }
+        return jsonResponse({ total_count: totalCount, data: [] })
+      }
       const issueTypeId = url.searchParams.get('issue_type_id')
       if (issueTypeId !== null) {
         const totalCounts: Record<string, number> = { '111': 1, '112': 58, '113': 28, '114': 12, '115': 15 }
-        return jsonResponse({ total_count: totalCounts[issueTypeId] ?? 0, data: [] })
+        const totalCount = totalCounts[issueTypeId] ?? 0
+        const page = Number(url.searchParams.get('page') ?? '1')
+        const perPage = Number(url.searchParams.get('per_page') ?? '1')
+        if (url.searchParams.has('search') && perPage === 1) return jsonResponse({ total_count: totalCount, data: [] })
+        if (issueTypeId === '114') {
+          const issues = Array.from({ length: totalCount }, (_, index) => ({
+            id: 1400 + index,
+            ident: `BUG-${1400 + index}`,
+            title: `Defect ${index + 1}`,
+            issue_type: { category: 'bug', title: '缺陷' },
+          }))
+          const offset = (page - 1) * perPage
+          return jsonResponse({ total_count: totalCount, data: issues.slice(offset, offset + perPage) })
+        }
+        return jsonResponse({ total_count: totalCount, data: [] })
       }
-      const call = ++upstream.issueCalls
-      if (upstream.issueHandler !== undefined) return upstream.issueHandler(call)
+      if (url.searchParams.get('per_page') === '20') {
+        const call = ++upstream.issueCalls
+        if (upstream.issueHandler !== undefined) return upstream.issueHandler(call)
+      }
       return jsonResponse([{ id: 44, ident: 'REQ-44', title: 'Example requirement', issue_type: { category: 'requirement' } }])
     }
     throw new Error(`Unexpected Gitee URL: ${url}`)
   }))
 
-  await context.plugin(Host, { projectCacheTtlMs: 60_000, ...hostConfig }).await()
+  await context.plugin(Host, hostConfig).await()
   return { context, origin: context.webServer.getOrigin(), requests, managerEntries, access, credentials, upstream }
 }
 
@@ -219,7 +270,7 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(fixture.managerEntries.has('gitee-ent-workbench')).toBe(false)
   })
 
-  it('authorizes, saves the MCP token without returning it, loads project data, caches it, and supports refresh', async () => {
+  it('authorizes, saves the MCP token without returning it, and reloads project data on every request', async () => {
     const fixture = await boot()
     try {
       const status = await requestJson<{ connected: boolean; user: unknown; oauthExpiresAt: string | null; mcpTokenConfigured: boolean }>(
@@ -277,27 +328,30 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(programs.value.programs).toEqual([{ id: 22, name: 'Example Program' }])
 
       const projectUrl = `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22`
-      const firstLoad = await requestJson<{ program: { id: number }; repositories: Array<{ id: number }>; cached: boolean }>(
+      const firstLoad = await requestJson<{ program: { id: number }; repositories: Array<{ id: number }>; overview: { issues_count: number }; cached: boolean }>(
         projectUrl, { headers: { cookie: sessionCookie } },
       )
       expect(firstLoad.value).toMatchObject({
         program: { id: 22 },
         repositories: [{ id: 33, path: 'frontend' }],
+        overview: { issues_count: 114 },
         cached: false,
       })
       const projectFetchCount = fixture.requests.filter(record => record.url.pathname.includes('/programs/22')).length
-      const cached = await requestJson<{ cached: boolean }>(projectUrl, { headers: { cookie: sessionCookie } })
-      expect(cached.value.cached).toBe(true)
-      expect(fixture.requests.filter(record => record.url.pathname.includes('/programs/22'))).toHaveLength(projectFetchCount)
-
-      const refreshed = await requestJson<{ cached: boolean }>(`${projectUrl}?refresh=true`, { headers: { cookie: sessionCookie } })
-      expect(refreshed.value.cached).toBe(false)
-      expect(fixture.requests.filter(record => record.url.pathname.includes('/programs/22'))).toHaveLength(projectFetchCount + 2)
+      const overviewLoad = await requestJson<{ overview: { issues_count: number } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/overview`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(overviewLoad.value.overview.issues_count).toBe(114)
+      expect(fixture.requests.findLast(record => record.url.pathname.endsWith('/overview'))?.init.headers)
+        .toMatchObject({ Authorization: `Bearer ${MCP_TOKEN}`, 'User-Agent': 'mcp-gitee-ent workbench' })
+      const repeatedProject = await requestJson<{ cached: boolean }>(projectUrl, { headers: { cookie: sessionCookie } })
+      expect(repeatedProject.value.cached).toBe(false)
+      expect(fixture.requests.filter(record => record.url.pathname.includes('/programs/22'))).toHaveLength(projectFetchCount + 4)
 
       const issueUrl = `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20`
       const issueList = await requestJson<{
         issues: Array<{ ident: string }>
-        categoryCounts: { requirement: number; task: number; bug: number }
         cached: boolean
         page: number
         hasMore: boolean
@@ -306,11 +360,51 @@ describe('Gitee Enterprise workbench Host', () => {
       )
       expect(issueList.value).toMatchObject({
         issues: [{ ident: 'REQ-44' }],
-        categoryCounts: { requirement: 1, task: 101, bug: 12 },
         cached: false,
         page: 1,
         hasMore: false,
       })
+
+      const mcpIssueList = await requestJson<{ issues: { total_count: number }; cached: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/issues?enterprise_id=11&program_id=22&state=open&issue_type_id=114&issue_state_ids=900&assignee_id=7&page=2&per_page=10&ignored=value`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(mcpIssueList.value).toEqual({ issues: { total_count: 1, data: [{ id: 44, issue_type: { id: 114, title: '缺陷' } }] }, cached: false })
+      const forwardedIssueQuery = fixture.requests.findLast(record => record.url.pathname === '/enterprises/11/issues')?.url.searchParams
+      expect(forwardedIssueQuery?.get('program_id')).toBe('22')
+      expect(forwardedIssueQuery?.get('issue_state_ids')).toBe('900')
+      expect(forwardedIssueQuery?.get('page')).toBe('2')
+      expect(forwardedIssueQuery?.has('ignored')).toBe(false)
+      expect(forwardedIssueQuery?.get('show_scrum_sprints')).toBe('true')
+
+      const types = await requestJson<{ types: { data: Array<{ id: number }> } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/issue-types?enterprise_id=11&program_id=22&category=bug`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(types.value.types.data[0]?.id).toBe(114)
+      expect(fixture.requests.findLast(record => record.url.pathname === '/enterprises/11/issue_types/enterprise_issue_types')?.url.searchParams.get('category')).toBe('bug')
+
+      const states = await requestJson<{ states: { data: Array<{ id: number }> } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issue-states?issue_type_id=114&page=1`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(states.value.states.data[0]?.id).toBe(900)
+      expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issue_types/114/issue_states')).toBe(true)
+
+      const currentUser = await requestJson<{ user: { id: number } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/user`, { headers: { cookie: sessionCookie } },
+      )
+      expect(currentUser.value.user.id).toBe(7)
+
+      const members = await requestJson<{ members: { data: Array<{ id: number }> } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/members?search=alice&ident=member&page=2`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(members.value.members.data[0]?.id).toBe(7)
+      const forwardedMemberQuery = fixture.requests.findLast(record => record.url.pathname === '/enterprises/11/members')?.url.searchParams
+      expect(forwardedMemberQuery?.get('search')).toBe('alice')
+      expect(forwardedMemberQuery?.get('ident')).toBe('member')
+      expect(JSON.stringify([mcpIssueList.value, types.value, states.value, currentUser.value, members.value])).not.toContain(MCP_TOKEN)
       const searchedIssues = await requestJson<{ issues: Array<{ ident: string }>; hasMore: boolean }>(
         `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&search=REQ-44`,
         { headers: { cookie: sessionCookie } },
@@ -319,8 +413,26 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(fixture.requests.findLast(record => record.url.pathname.endsWith('/issues')
         && !record.url.searchParams.has('issue_type_id')
         && record.url.searchParams.get('search') === 'REQ-44')).toBeDefined()
-      const cachedIssues = await requestJson<{ cached: boolean }>(issueUrl, { headers: { cookie: sessionCookie } })
-      expect(cachedIssues.value.cached).toBe(true)
+      const repeatedIssues = await requestJson<{ cached: boolean }>(issueUrl, { headers: { cookie: sessionCookie } })
+      expect(repeatedIssues.value.cached).toBe(false)
+
+      const bugIssues = await requestJson<{
+        issues: { total_count: number; data: Array<{ ident: string }> }
+        perPage: number
+        hasMore: boolean
+      }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug`, {
+        headers: { cookie: sessionCookie },
+      })
+      expect(bugIssues.value.issues.total_count).toBe(12)
+      expect(bugIssues.value.issues.data.map(issue => issue.ident)).toEqual([
+        'BUG-1400', 'BUG-1401', 'BUG-1402', 'BUG-1403', 'BUG-1404', 'BUG-1405',
+        'BUG-1406', 'BUG-1407', 'BUG-1408', 'BUG-1409', 'BUG-1410', 'BUG-1411',
+      ])
+      expect(bugIssues.value).toMatchObject({ perPage: 20, hasMore: false })
+      expect(fixture.requests.find(record => record.url.pathname.endsWith('/issues')
+        && record.url.searchParams.get('issue_type_category') === 'bug'
+        && record.url.searchParams.get('page') === '1'
+        && record.url.searchParams.get('per_page') === '20')).toBeDefined()
 
       fixture.upstream.issueHandler = async () => jsonResponse({
         total_count: 41,
@@ -330,7 +442,6 @@ describe('Gitee Enterprise workbench Host', () => {
         issues: { total_count: number; data: Array<{ ident: string }> }
         perPage: number
         hasMore: boolean
-        categoryCounts: { requirement: number; task: number; bug: number }
       }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&search=COUNT`, {
         headers: { cookie: sessionCookie },
       })
@@ -338,12 +449,7 @@ describe('Gitee Enterprise workbench Host', () => {
         issues: { total_count: 41, data: [{ ident: 'TASK-45' }] },
         perPage: 20,
         hasMore: true,
-        categoryCounts: { requirement: 1, task: 101, bug: 12 },
       })
-      expect(fixture.requests.findLast(record => record.url.pathname.endsWith('/issues')
-        && record.url.searchParams.has('issue_type_id'))?.url.searchParams.get('per_page')).toBe('1')
-      expect(fixture.requests.findLast(record => record.url.pathname.endsWith('/issues')
-        && record.url.searchParams.has('issue_type_id'))?.url.searchParams.get('search')).toBe('COUNT')
 
       const deleted = await requestJson<{ configured: boolean }>(
         `${fixture.origin}/gitee-ent-workbench/api/mcp-credential`,
@@ -376,7 +482,7 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
-  it('keeps refreshed project and issue data when older concurrent loads finish later', async () => {
+  it('returns each completed project and issue request without reusing cached data', async () => {
     const fixture = await boot()
     try {
       const sessionCookie = await authorize(fixture)
@@ -403,15 +509,10 @@ describe('Gitee Enterprise workbench Host', () => {
 
       firstProgramResponse.resolve(jsonResponse({ id: 22, name: 'Older Program' }))
       const lateProjectResponse = await olderProjectLoad
-      expect(lateProjectResponse.value).toEqual({
-        program: { id: 22, name: 'Refreshed Program' },
-        repositories: [{ id: 33, path: 'frontend' }],
-        loadedAt: expect.any(String),
-        cached: true,
-      })
-      const cachedProject = await requestJson<{ program: { name: string }; cached: boolean }>(projectUrl, { headers })
-      expect(cachedProject.value).toMatchObject({ program: { name: 'Refreshed Program' }, cached: true })
-      expect(fixture.upstream.programCalls).toBe(2)
+      expect(lateProjectResponse.value).toMatchObject({ program: { name: 'Older Program' }, cached: false })
+      const repeatedProject = await requestJson<{ program: { name: string }; cached: boolean }>(projectUrl, { headers })
+      expect(repeatedProject.value).toMatchObject({ program: { name: 'Refreshed Program' }, cached: false })
+      expect(fixture.upstream.programCalls).toBe(3)
 
       const firstIssueStarted = deferred<void>()
       const firstIssueResponse = deferred<Response>()
@@ -433,18 +534,10 @@ describe('Gitee Enterprise workbench Host', () => {
 
       firstIssueResponse.resolve(jsonResponse([{ id: 44, ident: 'REQ-44', title: 'Older requirement' }]))
       const lateIssueResponse = await olderIssueLoad
-      expect(lateIssueResponse.value).toEqual({
-        issues: [{ id: 45, ident: 'REQ-45', title: 'Refreshed requirement' }],
-        page: 1,
-        perPage: 20,
-        hasMore: false,
-        categoryCounts: { requirement: 1, task: 101, bug: 12 },
-        loadedAt: expect.any(String),
-        cached: true,
-      })
-      const cachedIssues = await requestJson<{ issues: Array<{ title: string }>; cached: boolean }>(issueUrl, { headers })
-      expect(cachedIssues.value).toMatchObject({ issues: [{ title: 'Refreshed requirement' }], cached: true })
-      expect(fixture.upstream.issueCalls).toBe(2)
+      expect(lateIssueResponse.value).toMatchObject({ issues: [{ title: 'Older requirement' }], cached: false })
+      const repeatedIssues = await requestJson<{ issues: Array<{ title: string }>; cached: boolean }>(issueUrl, { headers })
+      expect(repeatedIssues.value).toMatchObject({ issues: [{ title: 'Refreshed requirement' }], cached: false })
+      expect(fixture.upstream.issueCalls).toBe(3)
     } finally {
       await fixture.context.fiber.dispose()
     }

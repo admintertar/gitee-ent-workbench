@@ -262,19 +262,13 @@ describe('gitee-ent-workbench-web', () => {
       .toEqual({ category: 'bug', typeLabel: '修复' })
   })
 
-  it('normalizes work-item category counts returned by Host', async () => {
+  it('normalizes project overview counts returned by Host', async () => {
     const fetchMock = vi.fn(async () => makeJsonResponse({
-      issues: { total_count: 114, data: [] },
-      page: 1,
-      perPage: 20,
-      hasMore: true,
-      categoryCounts: { requirement: 1, task: 101, bug: 12 },
-      loadedAt: '2026-12-14T03:00:00.000Z',
-      cached: false,
+      overview: { issues_count: 114, features_count: 1, tasks_count: 101, bugs_count: 12 },
     }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(createWorkbenchApi().listIssues(11, 22)).resolves.toMatchObject({
+    await expect(createWorkbenchApi().loadProjectOverview(11, 22)).resolves.toMatchObject({
       totalCount: 114,
       categoryCounts: { requirement: 1, task: 101, bug: 12 },
     })
@@ -294,6 +288,44 @@ describe('gitee-ent-workbench-web', () => {
     await createWorkbenchApi().listIssues(11, 22, { page: 1, search: 'REQ-44' })
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&search=REQ-44')
+  })
+
+  it('sends the selected work-item category to the paginated endpoint', async () => {
+    const fetchMock = vi.fn(async () => makeJsonResponse({
+      issues: { total_count: 12, data: [] },
+      page: 1,
+      perPage: 20,
+      hasMore: false,
+      loadedAt: '2026-12-14T03:00:00.000Z',
+      cached: false,
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(createWorkbenchApi().listIssues(11, 22, { page: 1, category: 'bug' }))
+      .resolves.toMatchObject({ totalCount: 12 })
+
+    expect(String(fetchMock.mock.calls[0]?.[0]))
+      .toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug')
+  })
+
+  it('sends enterprise MCP query options through the Host API client', async () => {
+    const fetchMock = vi.fn(async () => makeJsonResponse({ issues: { total_count: 0, data: [] }, cached: false }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const api = createWorkbenchApi()
+    await api.listEnterpriseIssues(11, { program_id: '22', issue_type_id: '114', page: 2 })
+    await api.listIssueTypes(11, { program_id: 22, category: 'bug' })
+    await api.listIssueTypeStates(11, 114, { per_page: 50 })
+    await api.getUserInfo()
+    await api.listEnterpriseMembers(11, { search: 'alice', ident: 'member' })
+
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
+      '/gitee-ent-workbench/api/enterprises/issues?enterprise_id=11&program_id=22&issue_type_id=114&page=2',
+      '/gitee-ent-workbench/api/issue-types?enterprise_id=11&program_id=22&category=bug',
+      '/gitee-ent-workbench/api/enterprises/11/issue-states?issue_type_id=114&per_page=50',
+      '/gitee-ent-workbench/api/user',
+      '/gitee-ent-workbench/api/enterprises/11/members?search=alice&ident=member',
+    ])
   })
 
   it('walks through OAuth -> Enterprise -> MCP Token -> Program -> Directory Binding and switches AppFrame cleanly', async () => {
@@ -333,6 +365,7 @@ describe('gitee-ent-workbench-web', () => {
         return makeJsonResponse({
           program: { id: 22, name: 'Unified Platform', description: 'Core platform' },
           repositories: [{ id: 101, name: 'frontend', path: 'frontend' }, { id: 102, name: 'backend', path: 'backend' }],
+          overview: { issues_count: 1, features_count: 1, tasks_count: 0, bugs_count: 0 },
           loadedAt: '2026-12-11T05:30:00.000Z',
           cached: false,
         })
@@ -453,7 +486,7 @@ describe('gitee-ent-workbench-web', () => {
       },
     })
 
-    let issueRefreshCalls = 0
+    let issueLoadCalls = 0
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/gitee-ent-workbench/api/status') {
@@ -464,21 +497,31 @@ describe('gitee-ent-workbench-web', () => {
           mcpTokenConfigured: true,
         })
       }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22?refresh=true')
-        || url === '/gitee-ent-workbench/api/enterprises/11/programs/22') {
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') {
         return makeJsonResponse({
           program: { id: 22, name: 'Unified Platform' },
           repositories: [{ id: 1, name: 'frontend', path: 'frontend' }, { id: 2, name: 'mobile', path: 'mobile' }],
+          overview: { issues_count: 114, features_count: 1, tasks_count: 101, bugs_count: 12 },
           loadedAt: '2026-12-11T05:31:00.000Z',
-          cached: !url.includes('refresh=true'),
+          cached: false,
         })
       }
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
-        if (url.includes('refresh=true')) issueRefreshCalls += 1
+        issueLoadCalls += 1
+        const isBugFilter = url.includes('category=bug')
         return makeJsonResponse({
           issues: {
-            total_count: 114,
-            data: [
+            total_count: isBugFilter ? 12 : 114,
+            data: isBugFilter ? [
+              {
+                id: 2,
+                ident: 'BUG-2',
+                title: 'Fix token refresh race',
+                description: 'Race condition details',
+                issue_type: { category: 'bug', title: '缺陷' },
+                issue_state: { title: '待修复' },
+              },
+            ] : [
               {
                 id: 1,
                 ident: 'REQ-1',
@@ -500,9 +543,8 @@ describe('gitee-ent-workbench-web', () => {
           page: 1,
           perPage: 20,
           hasMore: true,
-          categoryCounts: { requirement: 1, task: 101, bug: 12 },
           loadedAt: '2026-12-11T05:31:00.000Z',
-          cached: !url.includes('refresh=true'),
+          cached: false,
         })
       }
       throw new Error(`Unexpected fetch: ${url}`)
@@ -535,20 +577,22 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.getByRole('tab', { name: '任务(101)' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: '缺陷(12)' })).toBeTruthy()
     expect(screen.getByText('2/114')).toBeTruthy()
-    expect(screen.getByText('5 分钟缓存')).toBeTruthy()
+    expect(screen.queryByText('5 分钟缓存')).toBeNull()
     expect(screen.getAllByTitle('Acme Corp / Unified Platform')).toHaveLength(1)
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
     expect(screen.queryByText('Earlier API Debug')).toBeNull()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
 
-    // Clicking the cache status refreshes the project data.
+    // The refresh action reloads current Gitee project and work-item data.
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
-    await waitFor(() => { expect(issueRefreshCalls).toBe(1) })
+    await waitFor(() => { expect(issueLoadCalls).toBe(2) })
 
     // Filter to bugs only.
     fireEvent.click(screen.getByRole('tab', { name: '缺陷(12)' }))
     await screen.findByRole('heading', { name: 'Fix token refresh race' })
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(true)
+    expect(screen.queryByRole('heading', { name: 'Build workbench shell' })).toBeNull()
 
     // Launch DSH session with selected bug context from the rightbar detail panel.
     const rightbar = screen.getByRole('complementary', { name: '测试结果与缺陷追踪' })
@@ -567,14 +611,14 @@ describe('gitee-ent-workbench-web', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
     })
-    expect(issueRefreshCalls).toBe(2)
+    expect(issueLoadCalls).toBe(4)
 
     // Unmounting disposes the store and stops the 5-minute refresh timer.
     view.unmount()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
     })
-    expect(issueRefreshCalls).toBe(2)
+    expect(issueLoadCalls).toBe(4)
   })
 
   it('preserves recent project binding and offers retry on network failure during recovery', async () => {
@@ -650,6 +694,7 @@ describe('gitee-ent-workbench-web', () => {
         return makeJsonResponse({
           program: { id: 22, name: 'Unified Platform' },
           repositories: [],
+          overview: { issues_count: 0, features_count: 0, tasks_count: 0, bugs_count: 0 },
           loadedAt: '2026-12-11T05:00:00.000Z',
           cached: false,
         })
@@ -789,6 +834,7 @@ describe('gitee-ent-workbench-web', () => {
         return makeJsonResponse({
           program: { id: 22, name: 'Unified Platform' },
           repositories: [{ id: 101, name: 'web', path: 'web' }],
+          overview: { issues_count: 0, features_count: 0, tasks_count: 0, bugs_count: 0 },
           loadedAt: '2026-12-11T05:00:00.000Z',
           cached: false,
         })
@@ -1009,7 +1055,7 @@ describe('gitee-ent-workbench-web', () => {
       const url = String(input)
       calls.push(url)
       if (url === '/gitee-ent-workbench/api/status') return makeJsonResponse({ connected: true, user: { id: 7, login: 'rose', name: '/:rose', avatarUrl: 'https://gitee.com/assets/rose.png' }, oauthExpiresAt: '2026-12-11T07:30:00.000Z', mcpTokenConfigured })
-      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({ program: { id: 22, name: 'Unified Platform' }, repositories: [], loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({ program: { id: 22, name: 'Unified Platform' }, repositories: [], overview: { issues_count: 1, features_count: 0, tasks_count: 1, bugs_count: 0 }, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) return makeJsonResponse({ issues: [{ id: 501, ident: 'TASK-501', title: 'Menu action item', issue_type: { category: 'task' } }], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs?')) return makeJsonResponse({ programs: [{ id: 22, name: 'Unified Platform' }] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises?')) return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })

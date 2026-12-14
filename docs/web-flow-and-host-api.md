@@ -8,7 +8,7 @@ OAuth 授权、选择企业、配置 MCP 企业令牌/选择企业项目、绑�
 
 首版页面采用 DSH 原生三栏布局。左侧栏沿用 DSH 原生外壳。设置和恢复阶段只注册项目概览导航入口，并在概览页面中呈现四步引导。成功进入项目工作台后，导航区显示项目概览、代码仓库、知识库三个 Gitee 面板，Workspace 浏览区显示项目需求、任务和缺陷列表。代码仓库面板展示项目关联仓库。中栏显示 DSH 会话。右栏暂作测试结果、Bug 和运行信息的占位区域。
 
-本文记录我们讨论确定的页面流程，并据此约定 Host 职责和接口。具体控件由 Web 实现时细化。缓存时长和接口字段属于当前实现选择，可以在联调时调整。
+本文记录我们讨论确定的页面流程，并据此约定 Host 职责和接口。具体控件由 Web 实现时细化。
 
 ## 首次进入和项目恢复
 
@@ -61,21 +61,15 @@ Host 将 OAuth 会话记录保存在 DSH 本机凭证服务中，记录包含随
 | 部分 | 职责 |
 |---|---|
 | `web/` | 授权与令牌配置页面、企业和项目选择、DSH Workspace 目录选择与项目绑定、最近项目恢复、三栏布局、会话启动及工作项上下文 |
-| `host/` | OAuth 会话和凭证管理、Gitee API 与 MCP 接入、项目和工作项数据缓存及读取 |
+| `host/` | OAuth 会话和凭证管理、Gitee API 与 MCP 接入、项目和工作项数据读取 |
 
 Web 从页面状态和用户操作调用 Host。Host 提供相应能力，接口设计跟随上述用户流程。
 
-## 项目数据加载与缓存
+## 项目数据加载
 
-首版由 Host 为项目详情和关联仓库提供聚合的 `load` 接口，并通过独立分页接口提供项目工作项。缓存位于 Host 插件进程内存，以企业 ID、项目 ID 和工作项分页参数为键，缓存时间暂定 5 分钟。
+Host 为项目详情、关联仓库、项目概览统计和项目工作项提供读取接口。首次加载项目时，项目详情、关联仓库、overview 与全部工作项第一页并行读取。工作项分页结果在 Web 按企业、项目、分类、搜索词和页码缓存。项目工作台仍会每 5 分钟发起一次自动刷新，切换离开或关闭工作台后停止定时刷新。
 
-- 第一次加载或缓存过期时，Host 请求 Gitee 并写入缓存。项目详情和仓库请求会同时执行，任一请求失败时不写入缓存。
-- 缓存仍有效时，`load` 返回缓存内容以及 `loadedAt` 时间。
-- 用户主动刷新可传 `refresh=true`，跳过现有缓存并重新读取。
-- 项目工作台处于打开状态时，Web 可每 5 分钟发起一次刷新。切换离开或关闭工作台后停止定时刷新。
-- 工作项缓存按分页维度分别保存。Host 重启后缓存清空，项目仍可通过浏览器保存的 ID 恢复并重新加载。
-
-项目数据接口使用 MCP 企业令牌。项目关联仓库通过 Enterprise Programs API 的 `GET /{enterprise_id}/programs/{program_id}/projects` 获取。Host 缓存不包含凭证，错误信息也不回传令牌或 Gitee 原始响应中的敏感内容。凭证轮换时立即清除缓存，轮换前已发出的请求不会将旧凭证对应的数据写回缓存。
+项目数据接口使用 MCP 企业令牌。项目关联仓库通过 Enterprise Programs API 的 `GET /{enterprise_id}/programs/{program_id}/projects` 获取。错误信息不会回传令牌或 Gitee 原始响应中的敏感内容。
 
 ## Host API 契约
 
@@ -91,10 +85,18 @@ Web 从页面状态和用户操作调用 Host。Host 提供相应能力，接口
 | `POST /gitee-ent-workbench/api/mcp-credential` | `{ "token" }` | `{ "configured": true }` |
 | `DELETE /gitee-ent-workbench/api/mcp-credential` | 无 | `{ "configured": false }` |
 | `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs` | 可选 `page`、`per_page` | `{ "programs": [...] }` |
-| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId` | 可选 `refresh=true` | `{ "program", "repositories", "loadedAt", "cached" }` |
-| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId/issues` | 可选 `page`、`per_page`、`search`、`refresh=true`，默认每页 20 项 | `{ "issues", "page", "perPage", "hasMore", "categoryCounts", "loadedAt", "cached" }`；`issues` 保留 Gitee 原始分页响应，其中 `total_count` 是当前查询的总数，`categoryCounts` 汇总需求、任务和缺陷各分类总数 |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId` | 无 | `{ "program", "repositories", "overview", "loadedAt" }`，其中 overview 保留 Gitee overview 响应 |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId/overview` | 无 | `{ "overview", "loadedAt", "cached": false }`，用于重新读取项目工作项总数和分类数量 |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId/issues` | 可选 `page`、`per_page`、`search`、`category`，默认每页 20 项 | `{ "issues", "page", "perPage", "hasMore", "loadedAt" }`；`category` 可为 `requirement`、`task` 或 `bug`，Host 映射为 Gitee 的 `issue_type_category` 筛选参数。`issues` 保留 Gitee 分页响应，其中 `total_count` 是当前查询的总数 |
+| `GET /gitee-ent-workbench/api/enterprises/issues` | 必填 `enterprise_id`；可选 MCP 工作项筛选和分页参数 | `{ "issues", "cached": false }`，`issues` 保留 Gitee `total_count` / `data` 分页响应 |
+| `GET /gitee-ent-workbench/api/issue-types` | 必填 `enterprise_id`；可选 `search`、`sort`、`direction`、`program_id`、`scope`、`category`、`page`、`per_page` | `{ "types", "cached": false }` |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/issue-states` | 必填查询参数 `issue_type_id`；可选 `sort`、`direction`、`page`、`per_page` | `{ "states", "cached": false }` |
+| `GET /gitee-ent-workbench/api/user` | 无 | `{ "user", "cached": false }`，返回当前 MCP 授权用户 |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/members` | 可选 `ident`、`is_block`、`group_id`、`role_id`、`search`、`sort`、`direction`、`include_member_histories`、`page`、`per_page` | `{ "members", "cached": false }` |
 
-侧栏“全部”及已加载进度使用 Gitee 返回的 `total_count`。Host 读取项目工作项类型并按其 `category` 分组，再汇总各 `issue_type_id` 查询返回的 `total_count`，提供需求、任务和缺陷分类总数。分类统计随搜索词变化并按项目和搜索词缓存。Web 按 Gitee 工作项类型的 `category` 分类展示，优先使用该字段，避免类型名称与分类不一致时错误归类。
+新增 MCP 数据 Host API 的 Web 调用方法、参数类型和示例见 [`web-host-mcp-api.md`](web-host-mcp-api.md)。新接口使用同一个本机 MCP 企业令牌，不返回令牌。原项目工作项路由保持兼容，面向完整筛选场景的 `enterprises/issues` 路由对应 MCP 工具的企业级工作项 API。
+
+侧栏数量使用项目 overview 的 `issues_count`、`features_count`、`tasks_count` 和 `bugs_count`。选择分类后，Host 以 `issue_type_category` 参数直接请求对应分页。Web 对无关键字的列表总数与 overview 数量做一致性检查，发现差异时重新读取 overview 和当前列表一次，并清除项目工作项分页缓存。关键字搜索结果数量使用列表自身的 `total_count`，不与项目全量统计比较。
 
 未授权 API 返回 `gitee-unauthorized`。OAuth API 返回 `gitee-oauth-invalid` 表示 OAuth 凭证失效。项目 API 返回 `mcp-token-required` 表示尚未配置企业 MCP 令牌，返回 `mcp-token-invalid` 表示令牌已失效。Gitee 返回 403 时以 `gitee-forbidden` 表示当前凭证缺少资源权限。
 
@@ -128,5 +130,5 @@ MCP Manager 和 Host Gitee API 路由读取同一个 DSH 本地凭证项。项�
 - 已有有效授权和最近项目时直接恢复工作台；目录不可用时引导重新选择。
 - 工作台进程重启后可恢复未过期 OAuth 会话。最近项目及目录/Workspace 绑定由 Web 侧恢复。
 - 项目首次加载能显示项目详情、关联仓库、需求/任务/缺陷和加载时间。
-- 缓存有效时返回缓存，手动刷新会绕过缓存，工作台离开时停止页面刷新定时器。
+- 每次项目、仓库和工作项读取都会向 Gitee 发起新请求，工作台离开时停止自动刷新定时器。
 - 进入项目后显示左栏项目工作项、中栏 DSH 会话入口、右栏占位区。

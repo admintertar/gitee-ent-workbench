@@ -1,11 +1,12 @@
 /** Same-origin Host API client for `/gitee-ent-workbench/api/*`. */
-import { normalizeEnterprises, normalizeIssuePage, normalizePrograms, normalizeProjectLoad } from './normalize.ts'
+import { normalizeEnterprises, normalizeIssuePage, normalizePrograms, normalizeProjectLoad, normalizeProjectOverview } from './normalize.ts'
 import type {
   EnterpriseSummary,
   FailureKind,
   IssuePageSnapshot,
   ProgramSummary,
   ProjectDataSnapshot,
+  ProjectOverviewSnapshot,
   WorkbenchFailure,
   WorkbenchStatus,
 } from './types.ts'
@@ -97,12 +98,74 @@ export interface WorkbenchApiClient {
   saveMcpToken(token: string): Promise<{ configured: boolean }>
   deleteMcpToken(): Promise<{ configured: boolean }>
   listPrograms(enterpriseId: number, options?: { page?: number; perPage?: number; search?: string }): Promise<ProgramSummary[]>
-  loadProject(enterpriseId: number, programId: number, options?: { refresh?: boolean }): Promise<ProjectDataSnapshot>
+  loadProject(enterpriseId: number, programId: number): Promise<ProjectDataSnapshot>
+  loadProjectOverview(enterpriseId: number, programId: number): Promise<ProjectOverviewSnapshot>
   listIssues(
     enterpriseId: number,
     programId: number,
-    options?: { page?: number; perPage?: number; refresh?: boolean; search?: string },
+    options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other' },
   ): Promise<IssuePageSnapshot>
+  listEnterpriseIssues(enterpriseId: number, options?: EnterpriseIssueQuery): Promise<{ issues: unknown; cached: boolean }>
+  listIssueTypes(enterpriseId: number, options?: IssueTypeQuery): Promise<{ types: unknown; cached: boolean }>
+  listIssueTypeStates(enterpriseId: number, issueTypeId: number, options?: PageQuery): Promise<{ states: unknown; cached: boolean }>
+  getUserInfo(): Promise<{ user: unknown; cached: boolean }>
+  listEnterpriseMembers(enterpriseId: number, options?: EnterpriseMemberQuery): Promise<{ members: unknown; cached: boolean }>
+}
+
+export type PageQuery = { page?: number; per_page?: number }
+
+export type EnterpriseIssueQuery = PageQuery & Partial<{
+  project_id: string
+  program_id: string
+  state: string
+  only_related_me: '0' | '1'
+  assignee_id: string
+  author_id: string
+  collaborator_ids: string
+  created_at: string
+  finished_at: string
+  plan_started_at: string
+  deadline: string
+  search: string
+  filter_child: '0' | '1'
+  issue_state_ids: string
+  issue_type_id: string
+  label_ids: string
+  priority: string
+  scrum_sprint_ids: string
+  scrum_version_ids: string
+  kanban_ids: string
+  kanban_column_ids: string
+  sort: 'created_at' | 'updated_at' | 'deadline' | 'priority'
+  direction: 'asc' | 'desc'
+}>
+
+export type IssueTypeQuery = PageQuery & Partial<{
+  search: string
+  sort: 'created_at' | 'updated_at' | 'serial'
+  direction: 'asc' | 'desc'
+  program_id: number
+  scope: 'all' | 'customize'
+  category: 'task' | 'bug' | 'requirement' | 'feature'
+}>
+
+export type EnterpriseMemberQuery = PageQuery & Partial<{
+  ident: 'viewer' | 'member' | 'outsourced_member' | 'human_resources' | 'admin' | 'super_admin' | 'enterprise_owner'
+  is_block: number
+  group_id: number
+  role_id: number
+  search: string
+  sort: 'created_at' | 'remark' | 'role' | 'occupation' | 'block_status'
+  direction: 'asc' | 'desc'
+  include_member_histories: boolean
+}>
+
+function queryString(options: object = {}): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined) query.set(key, String(value))
+  }
+  return query.toString()
 }
 
 export function createWorkbenchApi(): WorkbenchApiClient {
@@ -137,27 +200,29 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       const data = await requestJson<{ programs: unknown }>(`/enterprises/${enterpriseId}/programs?${query}`)
       return normalizePrograms(data.programs)
     },
-    loadProject: async (enterpriseId, programId, options = {}) => {
-      const suffix = options.refresh ? '?refresh=true' : ''
-      const data = await requestJson<{ program: unknown; repositories: unknown; loadedAt: string; cached: boolean }>(
-        `/enterprises/${enterpriseId}/programs/${programId}${suffix}`,
+    loadProject: async (enterpriseId, programId) => {
+      const data = await requestJson<{ program: unknown; repositories: unknown; overview: unknown; loadedAt: string; cached: boolean }>(
+        `/enterprises/${enterpriseId}/programs/${programId}`,
       )
       return normalizeProjectLoad(data, programId)
+    },
+    loadProjectOverview: async (enterpriseId, programId) => {
+      const data = await requestJson<{ overview: unknown }>(`/enterprises/${enterpriseId}/programs/${programId}/overview`)
+      return normalizeProjectOverview(data.overview)
     },
     listIssues: async (enterpriseId, programId, options = {}) => {
       const query = new URLSearchParams({
         page: String(options.page ?? 1),
         per_page: String(options.perPage ?? 20),
       })
-      if (options.refresh) query.set('refresh', 'true')
       const search = options.search?.trim()
       if (search) query.set('search', search)
+      if (options.category) query.set('category', options.category)
       const data = await requestJson<{
         issues: unknown
         page: number
         perPage: number
         hasMore: boolean
-        categoryCounts?: { requirement: number; task: number; bug: number }
         loadedAt: string
         cached: boolean
       }>(
@@ -165,5 +230,18 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       )
       return normalizeIssuePage(data)
     },
+    listEnterpriseIssues: (enterpriseId, options = {}) => requestJson(
+      `/enterprises/issues?${queryString({ enterprise_id: enterpriseId, ...options })}`,
+    ),
+    listIssueTypes: (enterpriseId, options = {}) => requestJson(
+      `/issue-types?${queryString({ enterprise_id: enterpriseId, ...options })}`,
+    ),
+    listIssueTypeStates: (enterpriseId, issueTypeId, options = {}) => requestJson(
+      `/enterprises/${enterpriseId}/issue-states?${queryString({ issue_type_id: issueTypeId, ...options })}`,
+    ),
+    getUserInfo: () => requestJson('/user'),
+    listEnterpriseMembers: (enterpriseId, options = {}) => requestJson(
+      `/enterprises/${enterpriseId}/members?${queryString(options)}`,
+    ),
   }
 }

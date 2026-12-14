@@ -56,7 +56,6 @@ export function GiteeRightbar({ width, canShow, store, t }: GiteeRightbarProps) 
   const selectedItem: WorkItemSummary | undefined = useMemo(() => {
     const query = snap.issueQuery.trim().toLowerCase()
     const filtered = issues.filter((item) => {
-      if (snap.categoryFilter !== 'all' && item.category !== snap.categoryFilter) return false
       if (!query) return true
       return (
         item.title.toLowerCase().includes(query)

@@ -5,6 +5,8 @@
 - [`host/`](host/README.md) 提供可恢复的 OAuth 会话、Gitee 页面数据 API、MCP 企业令牌配置和 `gitee-ent-workbench` MCP Server 注册。
 - [`web/`](web/README.md) 提供企业/项目流程、DSH Workspace 绑定、三栏工作台和会话联动，并调用 Host API。
 - [`docs/web-flow-and-host-api.md`](docs/web-flow-and-host-api.md) 记录产品流程和 Host API 契约。
+- [`docs/mcp-issue-tools.md`](docs/mcp-issue-tools.md) 梳理企业 MCP 的工作项、类型、状态和用户/成员查询工具。
+- [`docs/web-host-mcp-api.md`](docs/web-host-mcp-api.md) 说明 Web 如何通过 Host API 查询 Gitee 工作项、类型、状态、当前用户和企业成员。
 - [`docs/sidebar-slot-design.md`](docs/sidebar-slot-design.md) 记录 Gitee 工作台如何组合 DSH 原生左侧栏插槽。
 - [`docs/sidebar-slot-implementation-plan.md`](docs/sidebar-slot-implementation-plan.md) 记录左侧栏插槽改造步骤和验证方式。
 - [`docs/pre-workbench-onboarding-design.md`](docs/pre-workbench-onboarding-design.md) 说明四步配置如何作为项目工作台之前的前置引导流程呈现。

@@ -54,16 +54,16 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
   const searchTimerRef = useRef<number | undefined>(undefined)
   const inputRef = useRef<HTMLInputElement>(null)
   const issues = snap.issuePage?.issues ?? []
-  const totalCount = snap.issuePage?.totalCount ?? issues.length
-  const categoryCounts = snap.issuePage?.categoryCounts
+  const totalCount = snap.issueQuery.trim()
+    ? snap.issuePage?.totalCount ?? issues.length
+    : snap.projectData?.overview?.totalCount ?? snap.issuePage?.totalCount ?? issues.length
+  const categoryCounts = snap.projectData?.overview?.categoryCounts
   const hasMorePages = snap.issuePage?.hasMore ?? false
   const isLoadingIssues = snap.busyAction === 'issues-page' || snap.busyAction === 'issues-search'
-  const isRefreshing = snap.busyAction === 'refresh' || isLoadingIssues
-  const isCached = Boolean(snap.issuePage?.cached ?? snap.projectData?.cached)
+  const isRefreshing = snap.busyAction === 'load-project' || snap.busyAction === 'refresh' || isLoadingIssues
   const filteredIssues = useMemo(() => {
     const query = snap.issueQuery.trim().toLowerCase()
     return issues.filter((item) => {
-      if (snap.categoryFilter !== 'all' && item.category !== snap.categoryFilter) return false
       if (!query) return true
       return item.title.toLowerCase().includes(query)
         || item.ident.toLowerCase().includes(query)
@@ -85,7 +85,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
     return () => {
       if (searchTimerRef.current !== undefined) window.clearTimeout(searchTimerRef.current)
     }
-  }, [active?.program.id, snap.issueQuery, snap.phase, store])
+  }, [active?.program.id, snap.categoryFilter, snap.issueQuery, snap.phase, store])
 
   useEffect(() => {
     const list = issueListRef.current
@@ -152,9 +152,6 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
           disabled={isRefreshing}
           onClick={() => { void store.refreshActiveProject() }}
         >
-          <Tag tone={isCached ? 'neutral' : 'success'}>
-            {isCached ? t('cacheBadgeCached') : t('cacheBadgeLive')}
-          </Tag>
           <IconRefreshOutlineRegular size={13} />
         </button>
       </div>
@@ -169,6 +166,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
           value={snap.categoryFilter}
           onChange={store.setCategoryFilter}
           label={t('navWorkItems')}
+          className={css.workItemTabs}
         />
         <Input
           ref={inputRef}
@@ -238,9 +236,9 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
             )
           })
         )}
-        {isLoadingIssues ? (
+        {snap.busyAction === 'issues-page' ? (
           <li className={css.mutedText} style={{ padding: '12px 8px', textAlign: 'center' }} role="status">
-            {snap.busyAction === 'issues-search' ? t('searchingWorkItems') : t('loadingMoreWorkItems')}
+            {t('loadingMoreWorkItems')}
           </li>
         ) : null}
       </ul>

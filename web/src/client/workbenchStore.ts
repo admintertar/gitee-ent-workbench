@@ -16,6 +16,7 @@ import {
 import type {
   EnterpriseSummary,
   IssuePageSnapshot,
+  IssuePageCacheEntry,
   LocalProjectBinding,
   ProgramSummary,
   ProjectDataSnapshot,
@@ -84,6 +85,7 @@ export interface WorkbenchSnapshot {
   readonly activeProject: ActiveProjectContext | undefined
   readonly projectData: ProjectDataSnapshot | undefined
   readonly issuePage: IssuePageSnapshot | undefined
+  readonly issuePageCache: readonly IssuePageCacheEntry[]
   readonly issuesPageNumber: number
   readonly categoryFilter: WorkItemFilter
   readonly issueQuery: string
@@ -137,6 +139,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     activeProject: undefined,
     projectData: undefined,
     issuePage: undefined,
+    issuePageCache: [],
     issuesPageNumber: 1,
     categoryFilter: 'all',
     issueQuery: '',
@@ -152,6 +155,64 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   let refreshTimer: number | undefined
   let issueQueryRevision = 0
   let initialPanelSyncComplete = false
+
+  const cachedIssuePage = (category: WorkItemFilter, search: string, page: number): IssuePageSnapshot | undefined => {
+    const enterpriseId = state.activeProject?.enterprise.id
+    const programId = state.activeProject?.program.id
+    const entry = state.issuePageCache.find(candidate => candidate.category === category
+      && candidate.enterpriseId === enterpriseId && candidate.programId === programId
+      && candidate.search === search && candidate.page === page)
+    return entry?.snapshot
+  }
+
+  const cacheIssuePage = (category: WorkItemFilter, search: string, page: number, snapshot: IssuePageSnapshot): void => {
+    const active = state.activeProject
+    if (active === undefined) return
+    const next = state.issuePageCache.filter(entry => !(entry.enterpriseId === active.enterprise.id
+      && entry.programId === active.program.id && entry.category === category
+      && entry.search === search && entry.page === page))
+    patchState({ issuePageCache: [...next, {
+      enterpriseId: active.enterprise.id,
+      programId: active.program.id,
+      category,
+      search,
+      page,
+      snapshot,
+    }] })
+  }
+
+  const refreshOverviewIfCountsDrift = async (
+    snapshot: IssuePageSnapshot,
+    search: string,
+    category: WorkItemFilter,
+  ): Promise<IssuePageSnapshot> => {
+    if (search || state.projectData?.overview === undefined) return snapshot
+    const categoryCounts = state.projectData.overview.categoryCounts
+    const expectedCount = category === 'all'
+      ? state.projectData.overview.totalCount
+      : category === 'other' ? undefined : categoryCounts?.[category]
+    if (expectedCount === undefined || snapshot.totalCount === expectedCount) return snapshot
+
+    const active = state.activeProject
+    if (active === undefined) return snapshot
+    const refreshedOverview = await bridge.api.loadProjectOverview(active.enterprise.id, active.program.id)
+    const refreshedPage = await bridge.api.listIssues(active.enterprise.id, active.program.id, {
+      page: snapshot.page,
+      perPage: snapshot.perPage,
+      ...(category === 'all' ? {} : { category }),
+    })
+    if (disposed || state.activeProject?.program.id !== active.program.id) return snapshot
+    const projectData = state.projectData
+    const mergedOverview = {
+      totalCount: refreshedOverview.totalCount,
+      categoryCounts: refreshedOverview.categoryCounts ?? categoryCounts,
+      raw: refreshedOverview.raw,
+    }
+    if (projectData !== undefined) patchState({ projectData: { ...projectData, overview: mergedOverview } })
+    patchState({ issuePageCache: [] })
+    cacheIssuePage(category, '', refreshedPage.page, refreshedPage)
+    return refreshedPage
+  }
 
   const syncFrameMode = (phase: WorkbenchPhase): void => {
     try {
@@ -183,7 +244,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         state.activeProject.enterprise,
         state.activeProject.program,
         state.activeProject.binding,
-        { page: state.issuesPageNumber, refresh: true, mode: 'open' },
+        { page: state.issuesPageNumber, mode: 'open' },
       )
     }, AUTO_REFRESH_INTERVAL_MS)
   }
@@ -305,32 +366,32 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     binding: LocalProjectBinding,
     options: {
       readonly page?: number
-      readonly refresh?: boolean
       readonly mode?: 'recover' | 'open'
       readonly initWorkspace?: boolean
       readonly workspace?: Awaited<ReturnType<WorkbenchBridge['createWorkspace']>>
+      readonly issueRevision?: number
     } = {},
   ): Promise<void> => {
     const page = options.page ?? 1
-    const refresh = options.refresh ?? false
     const mode = options.mode ?? 'open'
+    const issueRevision = options.issueRevision ?? issueQueryRevision
     if (mode === 'recover') {
       patchState({ phase: 'recovering', recoveryError: undefined, error: undefined })
     } else {
-      patchState({ busyAction: refresh ? 'refresh' : 'load-project', error: undefined })
+      patchState({ busyAction: 'load-project', error: undefined })
     }
 
     try {
       const [proj, issues] = await Promise.all([
-        bridge.api.loadProject(enterprise.id, program.id, { refresh }),
+        bridge.api.loadProject(enterprise.id, program.id),
         bridge.api.listIssues(enterprise.id, program.id, {
           page,
           perPage: DEFAULT_ISSUES_PER_PAGE,
-          refresh,
           search: state.issueQuery,
+          ...(state.categoryFilter === 'all' ? {} : { category: state.categoryFilter }),
         }),
       ])
-      if (disposed) return
+      if (disposed || issueRevision !== issueQueryRevision) return
 
       const normalizedEnterprise: EnterpriseSummary = { id: enterprise.id, name: enterprise.name }
       const resolvedProgram = proj.program
@@ -390,6 +451,14 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         activeProject: { enterprise: normalizedEnterprise, program: resolvedProgram, binding: activeBinding },
         projectData: proj,
         issuePage: issues,
+        issuePageCache: [{
+          enterpriseId: normalizedEnterprise.id,
+          programId: resolvedProgram.id,
+          category: state.categoryFilter,
+          search: state.issueQuery.trim(),
+          page,
+          snapshot: issues,
+        }],
         issuesPageNumber: page,
         selectedWorkItemId,
         phase: 'workbench',
@@ -546,7 +615,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
           state.activeProject.enterprise,
           state.activeProject.program,
           state.activeProject.binding,
-          { page: 1, refresh: true, mode: 'open' },
+          { page: 1, mode: 'open' },
         )
         return true
       }
@@ -652,11 +721,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
   const refreshActiveProject = async (): Promise<void> => {
     if (state.activeProject === undefined) return
+    const revision = issueQueryRevision
     await openProjectData(
       state.activeProject.enterprise,
       state.activeProject.program,
       state.activeProject.binding,
-      { page: 1, refresh: true, mode: 'open' },
+      { page: 1, mode: 'open', issueRevision: revision },
     )
   }
 
@@ -664,14 +734,34 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     const active = state.activeProject
     const revision = issueQueryRevision
     if (active === undefined) return
+    const normalizedSearch = search.trim()
+    const cached = cachedIssuePage(state.categoryFilter, normalizedSearch, 1)
+    if (cached !== undefined) {
+      patchState({
+        issuePage: cached,
+        issuesPageNumber: 1,
+        selectedWorkItemId: cached.issues[0]?.id,
+        busyAction: null,
+        error: undefined,
+      })
+      return
+    }
     patchState({ busyAction: 'issues-search', error: undefined })
     try {
-      const pageData = await bridge.api.listIssues(
+      let pageData = await bridge.api.listIssues(
         active.enterprise.id,
         active.program.id,
-        { page: 1, perPage: DEFAULT_ISSUES_PER_PAGE, search },
+        {
+          page: 1,
+          perPage: DEFAULT_ISSUES_PER_PAGE,
+          search: normalizedSearch,
+          ...(state.categoryFilter === 'all' ? {} : { category: state.categoryFilter }),
+        },
       )
       if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
+      pageData = await refreshOverviewIfCountsDrift(pageData, normalizedSearch, state.categoryFilter)
+      if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
+      cacheIssuePage(state.categoryFilter, normalizedSearch, 1, pageData)
       patchState({
         issuePage: pageData,
         issuesPageNumber: 1,
@@ -691,14 +781,33 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       || state.busyAction === 'issues-page' || state.busyAction === 'issues-search') return
     const revision = issueQueryRevision
     const nextPage = state.issuesPageNumber + 1
+    const search = state.issueQuery.trim()
+    const cached = cachedIssuePage(state.categoryFilter, search, nextPage)
+    if (cached !== undefined) {
+      const existing = state.issuePage?.issues ?? []
+      const knownIds = new Set(existing.map(issue => issue.id))
+      patchState({
+        issuePage: { ...cached, issues: [...existing, ...cached.issues.filter(issue => !knownIds.has(issue.id))] },
+        issuesPageNumber: nextPage,
+      })
+      return
+    }
     patchState({ busyAction: 'issues-page', error: undefined })
     try {
-      const pageData = await bridge.api.listIssues(
+      let pageData = await bridge.api.listIssues(
         active.enterprise.id,
         active.program.id,
-        { page: nextPage, perPage: DEFAULT_ISSUES_PER_PAGE, search: state.issueQuery },
+        {
+          page: nextPage,
+          perPage: DEFAULT_ISSUES_PER_PAGE,
+          search,
+          ...(state.categoryFilter === 'all' ? {} : { category: state.categoryFilter }),
+        },
       )
       if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
+      pageData = await refreshOverviewIfCountsDrift(pageData, search, state.categoryFilter)
+      if (disposed || revision !== issueQueryRevision || state.activeProject?.program.id !== active.program.id) return
+      cacheIssuePage(state.categoryFilter, search, nextPage, pageData)
       const existing = state.issuePage?.issues ?? []
       const knownIds = new Set(existing.map(issue => issue.id))
       patchState({
@@ -837,10 +946,32 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     goToEnterprises,
     goToMcpStep,
     setProgramSearch: (programSearch: string) => { patchState({ programSearch }) },
-    setCategoryFilter: (categoryFilter: WorkItemFilter) => { patchState({ categoryFilter }) },
+    setCategoryFilter: (categoryFilter: WorkItemFilter) => {
+      if (categoryFilter === state.categoryFilter) return
+      issueQueryRevision += 1
+      const search = state.issueQuery.trim()
+      const cached = cachedIssuePage(categoryFilter, search, 1)
+      patchState({
+        categoryFilter,
+        issuePage: cached,
+        issuesPageNumber: cached === undefined ? 0 : 1,
+        selectedWorkItemId: cached?.issues[0]?.id,
+        busyAction: null,
+        error: undefined,
+      })
+    },
     setIssueQuery: (issueQuery: string) => {
       issueQueryRevision += 1
-      patchState({ issueQuery, issuePage: undefined, issuesPageNumber: 0, busyAction: null, error: undefined })
+      const normalizedSearch = issueQuery.trim()
+      const cached = cachedIssuePage(state.categoryFilter, normalizedSearch, 1)
+      patchState({
+        issueQuery,
+        issuePage: cached,
+        issuesPageNumber: cached === undefined ? 0 : 1,
+        selectedWorkItemId: cached?.issues[0]?.id,
+        busyAction: null,
+        error: undefined,
+      })
     },
     setSelectedWorkItemId: (selectedWorkItemId: string | number | undefined) => { patchState({ selectedWorkItemId }) },
     setError: (error: WorkbenchFailure | undefined) => { patchState({ error }) },

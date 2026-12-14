@@ -4,6 +4,7 @@ import type {
   IssuePageSnapshot,
   ProgramSummary,
   ProjectDataSnapshot,
+  ProjectOverviewSnapshot,
   RepositorySummary,
   WorkItemCategory,
   WorkItemSummary,
@@ -208,7 +209,7 @@ export function normalizeIssues(payload: unknown): { readonly issues: WorkItemSu
 
 /** Normalize Host `load` response. */
 export function normalizeProjectLoad(
-  payload: { program: unknown; repositories: unknown; loadedAt: string; cached: boolean },
+  payload: { program: unknown; repositories: unknown; overview: unknown; loadedAt: string; cached: boolean },
   fallbackProgramId: number,
 ): ProjectDataSnapshot {
   const program = normalizeProgram(payload.program, fallbackProgramId) ?? {
@@ -219,8 +220,24 @@ export function normalizeProjectLoad(
   return {
     program,
     repositories: normalizeRepositories(payload.repositories),
+    overview: normalizeProjectOverview(payload.overview),
     loadedAt: payload.loadedAt,
     cached: payload.cached,
+  }
+}
+
+export function normalizeProjectOverview(payload: unknown): ProjectOverviewSnapshot {
+  const raw = asRecord(payload)
+  const totalCount = asNumber(raw.issues_count)
+  const requirement = asNumber(raw.features_count)
+  const task = asNumber(raw.tasks_count)
+  const bug = asNumber(raw.bugs_count)
+  return {
+    ...(totalCount === undefined ? {} : { totalCount }),
+    ...(requirement === undefined || task === undefined || bug === undefined
+      ? {}
+      : { categoryCounts: { requirement, task, bug } }),
+    raw,
   }
 }
 
@@ -230,7 +247,6 @@ export function normalizeIssuePage(payload: {
   page: number
   perPage: number
   hasMore: boolean
-  categoryCounts?: { requirement: number; task: number; bug: number }
   loadedAt: string
   cached: boolean
 }): IssuePageSnapshot {
@@ -241,7 +257,6 @@ export function normalizeIssuePage(payload: {
     perPage: payload.perPage,
     hasMore: payload.hasMore,
     ...(totalCount === undefined ? {} : { totalCount }),
-    ...(payload.categoryCounts === undefined ? {} : { categoryCounts: payload.categoryCounts }),
     loadedAt: payload.loadedAt,
     cached: payload.cached,
   }
