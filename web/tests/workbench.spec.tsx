@@ -451,14 +451,15 @@ describe('gitee-ent-workbench-web', () => {
     await screen.findByDisplayValue('/Users/dev/unified-platform')
     fireEvent.click(screen.getByRole('button', { name: '绑定目录并进入工作台' }))
 
-    // Entering workbench switches main back to DSH native conversation (null) and opens GiteeRightbar.
-    await screen.findByRole('heading', { name: 'Support OAuth login' })
+    // Entering workbench opens the overview panel without selecting a work item.
+    await screen.findByRole('heading', { name: 'Unified Platform' })
     expect(screen.queryByRole('list', { name: '进入工作台的设置进度' })).toBeNull()
     expect(screen.getByRole('listbox', { name: '工作项' })).toBeTruthy()
     expect(OVERVIEW_PANEL_ID).toBe(PANEL_ID)
     expect([REPOSITORIES_PANEL_ID, KNOWLEDGE_PANEL_ID]).toEqual(['gitee-repositories', 'gitee-knowledge'])
     expect(bridge.createWorkspace).toHaveBeenCalledWith({ path: '/Users/dev/unified-platform' })
-    expect(bridge.selectPanel).toHaveBeenLastCalledWith(null)
+    expect(bridge.selectPanel).toHaveBeenLastCalledWith(OVERVIEW_PANEL_ID)
+    expect(screen.getByRole('option', { name: /Support OAuth login/ }).getAttribute('aria-selected')).toBe('false')
     expect(bridge.openRightbar).toHaveBeenCalledWith(true, false)
     expect(screen.getAllByText('frontend').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('backend').length).toBeGreaterThanOrEqual(1)
@@ -571,7 +572,7 @@ describe('gitee-ent-workbench-web', () => {
     const bridge = makeBridge()
     const view = renderWorkbenchFrame(bridge, { workspaces: workspacesSnapshot, sessions: sessionsSnapshot })
 
-    await screen.findByRole('heading', { name: 'Build workbench shell' })
+    await screen.findByRole('heading', { name: 'Unified Platform' })
     expect(screen.getByRole('tab', { name: '全部(114)' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: '需求(1)' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: '任务(101)' })).toBeTruthy()
@@ -583,6 +584,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
     expect(screen.queryByText('Earlier API Debug')).toBeNull()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
+    expect(screen.getByRole('option', { name: /Build workbench shell/ }).getAttribute('aria-selected')).toBe('false')
 
     // The refresh action reloads current Gitee project and work-item data.
     fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
@@ -590,22 +592,19 @@ describe('gitee-ent-workbench-web', () => {
 
     // Filter to bugs only.
     fireEvent.click(screen.getByRole('tab', { name: '缺陷(12)' }))
+    const bugItem = await screen.findByRole('option', { name: /Fix token refresh race/ })
+    expect(bugItem.getAttribute('aria-selected')).toBe('false')
+    const bugItemFooter = bugItem.querySelector('[class*="workItemFoot"]')
+    expect(bugItemFooter).not.toBeNull()
+    fireEvent.click(bugItemFooter!)
     await screen.findByRole('heading', { name: 'Fix token refresh race' })
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(true)
     expect(screen.queryByRole('heading', { name: 'Build workbench shell' })).toBeNull()
 
-    // Launch DSH session with selected bug context from the rightbar detail panel.
+    // Selecting a bug opens its detail in the rightbar without launching a DSH session.
     const rightbar = screen.getByRole('complementary', { name: '测试结果与缺陷追踪' })
-    fireEvent.click(within(rightbar).getByRole('button', { name: '在本地 DSH 会话中处理此工作项' }))
-    await waitFor(() => {
-      expect(bridge.startSession).toHaveBeenCalledTimes(2)
-    })
-    const [, startOpts] = (bridge.startSession as ReturnType<typeof vi.fn>).mock.calls[1]!
-    expect(startOpts.whenDraftExists).toBe('append')
-    expect(startOpts.prompt).toContain('BUG-2')
-    expect(startOpts.prompt).toContain('以下为来自 Gitee 的外部工作项正文引用')
-    expect(startOpts.prompt).toContain('> Race condition details')
-    expect(bridge.selectPanel).toHaveBeenCalledWith(null)
+    expect(within(rightbar).queryByRole('button', { name: '在本地 DSH 会话中处理此工作项' })).toBeNull()
+    expect(bridge.startSession).toHaveBeenCalledTimes(1)
 
     // Advancing 5 minutes triggers auto-refresh once.
     await act(async () => {

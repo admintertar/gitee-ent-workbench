@@ -4,7 +4,6 @@ import {
   Button,
   IconCheckOutlineRegular,
   IconCopyOutlineRegular,
-  IconNewChatOutlineRegular,
   IconRightUpOutlineRegular,
   IconShieldOutlineRegular,
   StateDot,
@@ -63,7 +62,7 @@ export function GiteeRightbar({ width, canShow, store, t }: GiteeRightbarProps) 
         || item.stateName.toLowerCase().includes(query)
       )
     })
-    return filtered.find(item => item.id === snap.selectedWorkItemId) ?? filtered[0]
+    return filtered.find(item => item.id === snap.selectedWorkItemId)
   }, [issues, snap.categoryFilter, snap.issueQuery, snap.selectedWorkItemId])
 
   const promptPreview = useMemo(() => {
@@ -107,15 +106,6 @@ export function GiteeRightbar({ width, canShow, store, t }: GiteeRightbarProps) 
             ) : null}
           </div>
           <div className={css.actions}>
-            <Button
-              variant="primary"
-              size="sm"
-              icon={<IconNewChatOutlineRegular size={14} />}
-              disabled={snap.busyAction === 'launch-session'}
-              onClick={() => { void store.launchWorkItemSession(selectedItem) }}
-            >
-              {snap.busyAction === 'launch-session' ? t('launchingSession') : t('launchSessionAction')}
-            </Button>
             <div className={css.actionRow}>
               <Button
                 variant="outline"

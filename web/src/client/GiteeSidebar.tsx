@@ -72,7 +72,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
   }, [issues, snap.categoryFilter, snap.issueQuery])
 
   const selectedId = useMemo(
-    () => (filteredIssues.find(item => item.id === snap.selectedWorkItemId) ?? filteredIssues[0])?.id,
+    () => filteredIssues.find(item => item.id === snap.selectedWorkItemId)?.id,
     [filteredIssues, snap.selectedWorkItemId],
   )
 
@@ -202,35 +202,30 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
                 key={item.id}
                 role="option"
                 aria-selected={selected}
+                tabIndex={0}
                 className={cx(css.workItemCard, selected && css.workItemCardSelected)}
+                onClick={() => {
+                  store.setSelectedWorkItemId(item.id)
+                  bridge.selectPanel(null)
+                  bridge.openRightbar(true, false)
+                }}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  event.preventDefault()
+                  store.setSelectedWorkItemId(item.id)
+                  bridge.selectPanel(null)
+                  bridge.openRightbar(true, false)
+                }}
               >
-                <button
-                  type="button"
-                  className={css.workItemSelect}
-                  onClick={() => {
-                    store.setSelectedWorkItemId(item.id)
-                    bridge.selectPanel(null)
-                    bridge.openRightbar(true, false)
-                  }}
-                >
+                <div className={css.workItemSelect}>
                   <div className={css.workItemTop}>
                     <span className={css.workItemIdent}>{item.ident}</span>
                     <Tag tone={categoryTone(item.category)}>{item.typeLabel}</Tag>
                   </div>
                   <span className={css.workItemTitle}>{item.title}</span>
-                </button>
+                </div>
                 <div className={css.workItemFoot}>
                   <span>{item.assigneeName ? `${item.stateName} · ${item.assigneeName}` : item.stateName}</span>
-                  <button
-                    type="button"
-                    className={css.handoffLink}
-                    onClick={() => {
-                      store.setSelectedWorkItemId(item.id)
-                      void store.launchWorkItemSession(item)
-                    }}
-                  >
-                    {t('launchSessionAction')}
-                  </button>
                 </div>
               </li>
             )

@@ -5,7 +5,6 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { StartSessionOptions } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { toWorkbenchFailure, type WorkbenchApiClient } from './api.ts'
-import { buildWorkItemPrompt } from './normalize.ts'
 import {
   loadPersistedState,
   readBinding,
@@ -24,7 +23,6 @@ import type {
   WorkbenchFailure,
   WorkbenchUser,
   WorkItemCategory,
-  WorkItemSummary,
 } from './types.ts'
 
 export const OVERVIEW_PANEL_ID = 'gitee-workbench' as MainPanelId
@@ -217,7 +215,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   const syncFrameMode = (phase: WorkbenchPhase): void => {
     try {
       if (phase === 'workbench') {
-        bridge.selectPanel(null)
+        bridge.selectPanel(OVERVIEW_PANEL_ID)
         bridge.openRightbar(true, false)
       } else {
         bridge.closeRightbar()
@@ -401,10 +399,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         programId: resolvedProgram.id,
         programName: resolvedProgram.name,
       }
-      const selectedWorkItemId =
-        state.selectedWorkItemId !== undefined && issues.issues.some(item => item.id === state.selectedWorkItemId)
-          ? state.selectedWorkItemId
-          : issues.issues[0]?.id
+      const selectedWorkItemId = state.selectedWorkItemId !== undefined
+        && issues.issues.some(item => item.id === state.selectedWorkItemId)
+        ? state.selectedWorkItemId
+        : undefined
 
       let activeBinding = binding
       let workspace = options.workspace
@@ -740,7 +738,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       patchState({
         issuePage: cached,
         issuesPageNumber: 1,
-        selectedWorkItemId: cached.issues[0]?.id,
+        selectedWorkItemId: undefined,
         busyAction: null,
         error: undefined,
       })
@@ -765,7 +763,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       patchState({
         issuePage: pageData,
         issuesPageNumber: 1,
-        selectedWorkItemId: pageData.issues[0]?.id,
+        selectedWorkItemId: undefined,
         busyAction: null,
       })
     } catch (err) {
@@ -821,46 +819,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     } catch (err) {
       if (disposed || revision !== issueQueryRevision) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })
-    }
-  }
-
-  const launchWorkItemSession = async (item?: WorkItemSummary): Promise<void> => {
-    const active = state.activeProject
-    if (active === undefined) return
-    patchState({ busyAction: 'launch-session', error: undefined })
-    try {
-      const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
-      if (disposed) return
-      if (workspace.workspaceId !== active.binding.workspaceId) {
-        const updatedBinding: LocalProjectBinding = {
-          ...active.binding,
-          localRootPath: workspace.path || active.binding.localRootPath,
-          workspaceId: workspace.workspaceId,
-          updatedAt: new Date().toISOString(),
-        }
-        updatePersisted(prev => upsertBinding(prev, updatedBinding))
-        patchState(prev => prev.activeProject ? { ...prev, activeProject: { ...prev.activeProject, binding: updatedBinding } } : prev)
-      }
-
-      if (item !== undefined) {
-        const prompt = buildWorkItemPrompt({
-          enterpriseName: active.enterprise.name,
-          programName: active.program.name,
-          localRootPath: workspace.path || active.binding.localRootPath,
-          repositories: state.projectData?.repositories ?? [],
-          item,
-        })
-        bridge.startSession(workspace.workspaceId, { prompt, whenDraftExists: 'append' })
-      } else {
-        bridge.startSession(workspace.workspaceId)
-      }
-      bridge.selectPanel(null)
-      bridge.openRightbar(true, false)
-    } catch (err) {
-      if (disposed) return
-      patchState({ error: toWorkbenchFailure(err) })
-    } finally {
-      if (!disposed) patchState({ busyAction: null })
     }
   }
 
@@ -939,7 +897,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     refreshActiveProject,
     searchIssues,
     loadMoreIssues,
-    launchWorkItemSession,
     openExistingSession,
     goToDirectoryRebind,
     goToPrograms,
@@ -955,7 +912,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         categoryFilter,
         issuePage: cached,
         issuesPageNumber: cached === undefined ? 0 : 1,
-        selectedWorkItemId: cached?.issues[0]?.id,
+        selectedWorkItemId: undefined,
         busyAction: null,
         error: undefined,
       })
@@ -968,7 +925,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         issueQuery,
         issuePage: cached,
         issuesPageNumber: cached === undefined ? 0 : 1,
-        selectedWorkItemId: cached?.issues[0]?.id,
+        selectedWorkItemId: undefined,
         busyAction: null,
         error: undefined,
       })
