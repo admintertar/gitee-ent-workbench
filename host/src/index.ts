@@ -84,7 +84,14 @@ interface IssuePageData {
   readonly page: number
   readonly perPage: number
   readonly hasMore: boolean
+  readonly categoryCounts?: WorkItemCategoryCounts | undefined
   readonly loadedAt: string
+}
+
+interface WorkItemCategoryCounts {
+  readonly requirement: number
+  readonly task: number
+  readonly bug: number
 }
 
 interface ProjectCacheEntry<T> {
@@ -288,6 +295,111 @@ function listLength(payload: unknown): number {
   return 0
 }
 
+function listItems(payload: unknown): readonly unknown[] {
+  if (Array.isArray(payload)) return payload
+  if (typeof payload !== 'object' || payload === null) return []
+  const record = payload as Record<string, unknown>
+  if (Array.isArray(record.data)) return record.data
+  if (Array.isArray(record.items)) return record.items
+  if (Array.isArray(record.results)) return record.results
+  return []
+}
+
+function listTotalCount(payload: unknown): number | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
+  const record = payload as Record<string, unknown>
+  const total = record.total_count ?? record.total
+  const parsed = typeof total === 'number'
+    ? total
+    : typeof total === 'string' && /^\d+$/.test(total.trim())
+      ? Number(total.trim())
+      : undefined
+  return parsed !== undefined && Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined
+}
+
+function issueTypeCategory(payload: unknown): keyof WorkItemCategoryCounts | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
+  const category = (payload as Record<string, unknown>).category
+  if (typeof category !== 'string') return undefined
+  switch (category.toLowerCase()) {
+    case 'feature':
+    case 'story':
+    case 'requirement':
+      return 'requirement'
+    case 'task':
+      return 'task'
+    case 'bug':
+    case 'defect':
+      return 'bug'
+    default:
+      return undefined
+  }
+}
+
+async function loadCategoryCounts(
+  enterpriseId: number,
+  programId: number,
+  search: string,
+  token: string,
+): Promise<WorkItemCategoryCounts | undefined> {
+  try {
+    const types: unknown[] = []
+    let page = 1
+    let totalTypes: number | undefined
+    const perPage = 100
+    while (totalTypes === undefined || types.length < totalTypes) {
+      const typeQuery = new URLSearchParams({
+        program_id: String(programId),
+        page: String(page),
+        per_page: String(perPage),
+      })
+      const typePayload = await mcpEnterpriseRead(
+        `/${enterpriseId}/issue_types/program_issue_types?${typeQuery}`,
+        token,
+      )
+      const pageTypes = listItems(typePayload)
+      types.push(...pageTypes)
+      totalTypes = listTotalCount(typePayload) ?? totalTypes
+      if (pageTypes.length < perPage || (totalTypes !== undefined && types.length >= totalTypes)) break
+      page += 1
+    }
+    if (totalTypes !== undefined && types.length !== totalTypes) return undefined
+
+    const counts = { requirement: 0, task: 0, bug: 0 }
+    const recognizedTypes: Array<{ id: number | string; category: keyof WorkItemCategoryCounts }> = []
+    for (const type of types) {
+      if (typeof type !== 'object' || type === null || Array.isArray(type)) return undefined
+      const record = type as Record<string, unknown>
+      const id = record.id ?? record.issue_type_id
+      const category = issueTypeCategory(record)
+      if (category === undefined) continue
+      if ((typeof id !== 'number' && typeof id !== 'string') || String(id).length === 0) return undefined
+      recognizedTypes.push({ id, category })
+    }
+    const issueCounts = await Promise.all(recognizedTypes.map(async ({ id, category }) => {
+      const issueQuery = new URLSearchParams({
+        issue_type_id: String(id),
+        page: '1',
+        per_page: '1',
+      })
+      if (search) issueQuery.set('search', search)
+      const payload = await mcpEnterpriseRead(
+        `/${enterpriseId}/programs/${programId}/issues?${issueQuery}`,
+        token,
+      )
+      const total = listTotalCount(payload)
+      return total === undefined ? undefined : { category, total }
+    }))
+    if (issueCounts.some(count => count === undefined)) return undefined
+    for (const count of issueCounts) {
+      if (count !== undefined) counts[count.category] += count.total
+    }
+    return counts
+  } catch {
+    return undefined
+  }
+}
+
 function pathSegments(pathname: string): string[] | undefined {
   if (!pathname.startsWith(`${API_PREFIX}/`)) return undefined
   return pathname.slice(API_PREFIX.length + 1).split('/').map((part) => {
@@ -440,6 +552,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const sessions = new Map<string, OAuthSession>()
   const projectCache = new Map<string, ProjectCacheEntry<ProjectData>>()
   const issueCache = new Map<string, ProjectCacheEntry<IssuePageData>>()
+  const categoryCountCache = new Map<string, ProjectCacheEntry<WorkItemCategoryCounts>>()
+  const categoryCountLoads = new Map<string, Promise<WorkItemCategoryCounts | undefined>>()
   // Only the newest load for a cache key may commit, so a slow response cannot overwrite a refresh.
   const projectLoads = new Map<string, object>()
   const issueLoads = new Map<string, object>()
@@ -524,6 +638,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (sessionsChanged) void persistSessions().catch(() => {})
     for (const [key, entry] of projectCache) if (entry.expiresAt <= now) projectCache.delete(key)
     for (const [key, entry] of issueCache) if (entry.expiresAt <= now) issueCache.delete(key)
+    for (const [key, entry] of categoryCountCache) if (entry.expiresAt <= now) categoryCountCache.delete(key)
   }, 60_000)
   cleanupTimer.unref()
   ctx.effect(() => () => clearInterval(cleanupTimer), 'gitee-ent-workbench: expired state cleanup')
@@ -532,6 +647,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       credentialRevision += 1
       projectCache.clear()
       issueCache.clear()
+      categoryCountCache.clear()
     }
   }), 'gitee-ent-workbench: credential cache invalidation')
 
@@ -565,6 +681,32 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (configured !== undefined) return { value: configured.value, revision }
     sendError(response, 409, 'mcp-token-required', '请先配置 Gitee 企业 MCP 令牌。')
     return undefined
+  }
+
+  const getCategoryCounts = async (
+    enterpriseId: number,
+    programId: number,
+    search: string,
+    credential: ResolvedMcpCredential,
+    forceRefresh: boolean,
+  ): Promise<WorkItemCategoryCounts | undefined> => {
+    const key = `${credential.revision}/${enterpriseId}/${programId}/${search}`
+    const cached = categoryCountCache.get(key)
+    if (!forceRefresh && cached !== undefined && cached.expiresAt > Date.now()) return cached.value
+    const pending = categoryCountLoads.get(key)
+    if (!forceRefresh && pending !== undefined) return pending
+    const load = loadCategoryCounts(enterpriseId, programId, search, credential.value)
+    categoryCountLoads.set(key, load)
+    try {
+      const counts = await load
+      if (counts !== undefined && categoryCountLoads.get(key) === load && credentialRevision === credential.revision) {
+        categoryCountCache.set(key, { value: counts, expiresAt: Date.now() + config.projectCacheTtlMs })
+      }
+      if (counts !== undefined) return counts
+      return !forceRefresh && cached !== undefined && cached.expiresAt > Date.now() ? cached.value : undefined
+    } finally {
+      if (categoryCountLoads.get(key) === load) categoryCountLoads.delete(key)
+    }
   }
 
   const callback = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -836,7 +978,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const credential = await requireMcpToken(response)
           if (credential === undefined) return
           const page = parsePage(requestUrl.searchParams.get('page'), 1, Number.MAX_SAFE_INTEGER)
-          const perPage = parsePage(requestUrl.searchParams.get('per_page'), 50, 100)
+          const perPage = parsePage(requestUrl.searchParams.get('per_page'), 20, 100)
           const search = requestUrl.searchParams.get('search')?.trim() ?? ''
           if (search.length > 100) {
             sendError(response, 400, 'invalid-search', '工作项搜索词不能超过 100 个字符。')
@@ -858,11 +1000,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               `/${enterpriseId}/programs/${programId}/issues?${issueQuery}`,
               credential.value,
             )
+            const totalCount = listTotalCount(issues)
+            const categoryCounts = await getCategoryCounts(enterpriseId, programId, search, credential, forceRefresh)
             const value: IssuePageData = {
               issues,
               page,
               perPage,
-              hasMore: listLength(issues) >= perPage,
+              hasMore: totalCount !== undefined
+                ? page * perPage < totalCount
+                : listLength(issues) >= perPage,
+              ...(categoryCounts === undefined ? {} : { categoryCounts }),
               loadedAt: new Date().toISOString(),
             }
             const isLatestLoad = issueLoads.get(key) === load

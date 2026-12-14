@@ -92,9 +92,9 @@ Web 从页面状态和用户操作调用 Host。Host 提供相应能力，接口
 | `DELETE /gitee-ent-workbench/api/mcp-credential` | 无 | `{ "configured": false }` |
 | `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs` | 可选 `page`、`per_page` | `{ "programs": [...] }` |
 | `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId` | 可选 `refresh=true` | `{ "program", "repositories", "loadedAt", "cached" }` |
-| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId/issues` | 可选 `page`、`per_page`、`refresh=true` | `{ "issues", "page", "perPage", "loadedAt", "cached" }` |
+| `GET /gitee-ent-workbench/api/enterprises/:enterpriseId/programs/:programId/issues` | 可选 `page`、`per_page`、`search`、`refresh=true`，默认每页 20 项 | `{ "issues", "page", "perPage", "hasMore", "categoryCounts", "loadedAt", "cached" }`；`issues` 保留 Gitee 原始分页响应，其中 `total_count` 是当前查询的总数，`categoryCounts` 汇总需求、任务和缺陷各分类总数 |
 
-工作项分页响应覆盖需求、任务和缺陷。实际工作项字段保留 Gitee 返回值，由 Web 根据已经验证的工作项类型字段分类展示。
+侧栏“全部”及已加载进度使用 Gitee 返回的 `total_count`。Host 读取项目工作项类型并按其 `category` 分组，再汇总各 `issue_type_id` 查询返回的 `total_count`，提供需求、任务和缺陷分类总数。分类统计随搜索词变化并按项目和搜索词缓存。Web 按 Gitee 工作项类型的 `category` 分类展示，优先使用该字段，避免类型名称与分类不一致时错误归类。
 
 未授权 API 返回 `gitee-unauthorized`。OAuth API 返回 `gitee-oauth-invalid` 表示 OAuth 凭证失效。项目 API 返回 `mcp-token-required` 表示尚未配置企业 MCP 令牌，返回 `mcp-token-invalid` 表示令牌已失效。Gitee 返回 403 时以 `gitee-forbidden` 表示当前凭证缺少资源权限。
 

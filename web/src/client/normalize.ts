@@ -140,25 +140,24 @@ export function classifyWorkItemCategory(raw: Record<string, unknown>, ident: st
   )
   const lowerTitle = rawTitle.toLowerCase()
 
-  if (
-    rawCategory === 'requirement' || rawCategory === 'story' || rawCategory === 'feature'
-    || lowerTitle.includes('需求') || lowerTitle.includes('requirement') || lowerTitle.includes('story')
-    || ident.toUpperCase().startsWith('REQ')
-  ) {
+  if (rawCategory === 'requirement' || rawCategory === 'story' || rawCategory === 'feature') {
     return { category: 'requirement', typeLabel: rawTitle || '需求' }
   }
-  if (
-    rawCategory === 'bug' || rawCategory === 'defect'
-    || lowerTitle.includes('缺陷') || lowerTitle.includes('bug') || lowerTitle.includes('defect')
-    || ident.toUpperCase().startsWith('BUG')
-  ) {
+  if (rawCategory === 'bug' || rawCategory === 'defect') {
     return { category: 'bug', typeLabel: rawTitle || '缺陷' }
   }
+  if (rawCategory === 'task') {
+    return { category: 'task', typeLabel: rawTitle || '任务' }
+  }
   if (
-    rawCategory === 'task'
-    || lowerTitle.includes('任务') || lowerTitle.includes('task')
-    || ident.toUpperCase().startsWith('TASK')
-  ) {
+    lowerTitle.includes('需求') || lowerTitle.includes('requirement') || lowerTitle.includes('story')
+    || ident.toUpperCase().startsWith('REQ')
+  ) return { category: 'requirement', typeLabel: rawTitle || '需求' }
+  if (
+    lowerTitle.includes('缺陷') || lowerTitle.includes('bug') || lowerTitle.includes('defect')
+    || ident.toUpperCase().startsWith('BUG')
+  ) return { category: 'bug', typeLabel: rawTitle || '缺陷' }
+  if (lowerTitle.includes('任务') || lowerTitle.includes('task') || ident.toUpperCase().startsWith('TASK')) {
     return { category: 'task', typeLabel: rawTitle || '任务' }
   }
   return { category: 'other', typeLabel: rawTitle || '工作项' }
@@ -231,6 +230,7 @@ export function normalizeIssuePage(payload: {
   page: number
   perPage: number
   hasMore: boolean
+  categoryCounts?: { requirement: number; task: number; bug: number }
   loadedAt: string
   cached: boolean
 }): IssuePageSnapshot {
@@ -241,6 +241,7 @@ export function normalizeIssuePage(payload: {
     perPage: payload.perPage,
     hasMore: payload.hasMore,
     ...(totalCount === undefined ? {} : { totalCount }),
+    ...(payload.categoryCounts === undefined ? {} : { categoryCounts: payload.categoryCounts }),
     loadedAt: payload.loadedAt,
     cached: payload.cached,
   }

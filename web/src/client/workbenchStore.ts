@@ -31,7 +31,7 @@ export const REPOSITORIES_PANEL_ID = 'gitee-repositories' as MainPanelId
 export const KNOWLEDGE_PANEL_ID = 'gitee-knowledge' as MainPanelId
 export const PANEL_ID = OVERVIEW_PANEL_ID
 export const AUTO_REFRESH_INTERVAL_MS = 5 * 60_000
-export const DEFAULT_ISSUES_PER_PAGE = 50
+export const DEFAULT_ISSUES_PER_PAGE = 20
 
 export type WorkbenchPhase =
   | 'booting'

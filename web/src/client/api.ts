@@ -147,12 +147,20 @@ export function createWorkbenchApi(): WorkbenchApiClient {
     listIssues: async (enterpriseId, programId, options = {}) => {
       const query = new URLSearchParams({
         page: String(options.page ?? 1),
-        per_page: String(options.perPage ?? 50),
+        per_page: String(options.perPage ?? 20),
       })
       if (options.refresh) query.set('refresh', 'true')
       const search = options.search?.trim()
       if (search) query.set('search', search)
-      const data = await requestJson<{ issues: unknown; page: number; perPage: number; hasMore: boolean; loadedAt: string; cached: boolean }>(
+      const data = await requestJson<{
+        issues: unknown
+        page: number
+        perPage: number
+        hasMore: boolean
+        categoryCounts?: { requirement: number; task: number; bug: number }
+        loadedAt: string
+        cached: boolean
+      }>(
         `/enterprises/${enterpriseId}/programs/${programId}/issues?${query}`,
       )
       return normalizeIssuePage(data)

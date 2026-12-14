@@ -1,0 +1,6 @@
+.credentials.yaml
+.anonymous-user-id
+sessions/
+storages/
+logs/
+profiles/*/node_modules/

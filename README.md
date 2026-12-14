@@ -14,13 +14,14 @@
 
 ## 本机启动
 
-先构建 Host 和 Web 插件，再通过 DSH 的 Web profile 加载本目录的 Cordis overlay。Profile 已通过 `gitee-ent-workbench-host` 与 `gitee-ent-workbench-web` 本地链接加载插件，因此 overlay 仅调整插件配置，不要重复插入插件条目。需要 Node.js 24：
+先构建 Host 和 Web 插件，再通过隔离的 DSH Web profile 加载本目录的 Cordis overlay。隔离 profile 的配置副本位于 [`dsh-workbench-home/profiles/web/`](dsh-workbench-home/profiles/web/)。运行所需的 DSH Home 位于 `/tmp/dsh-workbench-home`，其中配置了 `gitee-ent-workbench-host` 与 `gitee-ent-workbench-web` 的本地链接和运行凭据。启动时需将 `DSH_HOME` 指向该目录，否则 DSH 会使用默认的 `~/.dsh` profile，无法加载 Gitee 插件。仓库内副本只保留配置，不含凭据、会话、存储、日志和 `node_modules`。需要 Node.js 24：
 
 ```sh
 PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node gitee-ent-workbench/web/scripts/build.mjs
 PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node dsh/node_modules/typescript/bin/tsc -p gitee-ent-workbench/host/tsconfig.json
 (
   cd dsh &&
+  DSH_HOME=/tmp/dsh-workbench-home \
   PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" \
     node --import tsx/esm apps/cli/src/bin.ts --profile web \
     --patch "$PWD/../gitee-ent-workbench/cordis.patch.yml" --no-open

@@ -73,6 +73,11 @@ export interface IssuePageSnapshot {
   readonly perPage: number
   readonly hasMore: boolean
   readonly totalCount?: number | undefined
+  readonly categoryCounts?: {
+    readonly requirement: number
+    readonly task: number
+    readonly bug: number
+  } | undefined
   readonly loadedAt: string
   readonly cached: boolean
 }

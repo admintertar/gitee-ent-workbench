@@ -1,5 +1,5 @@
 /** Gitee work-item browser occupying DSH's native Workspace browsing region. */
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
@@ -47,35 +47,19 @@ function categoryTone(category: WorkItemCategory): TagTone {
   }
 }
 
-export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSectionScroller }: GiteeSidebarProps) {
+export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSidebarProps) {
   const snap = useWorkbenchSnapshot(store)
   const active = snap.phase === 'workbench' ? snap.activeProject : undefined
   const issueListRef = useRef<HTMLUListElement>(null)
   const searchTimerRef = useRef<number | undefined>(undefined)
   const inputRef = useRef<HTMLInputElement>(null)
-  const { bindScrollerRef } = useSectionScroller()
-  const bindIssueList = useCallback((node: HTMLUListElement | null) => {
-    issueListRef.current = node
-    bindScrollerRef(node)
-  }, [bindScrollerRef])
-
   const issues = snap.issuePage?.issues ?? []
+  const totalCount = snap.issuePage?.totalCount ?? issues.length
+  const categoryCounts = snap.issuePage?.categoryCounts
   const hasMorePages = snap.issuePage?.hasMore ?? false
   const isLoadingIssues = snap.busyAction === 'issues-page' || snap.busyAction === 'issues-search'
   const isRefreshing = snap.busyAction === 'refresh' || isLoadingIssues
   const isCached = Boolean(snap.issuePage?.cached ?? snap.projectData?.cached)
-  const counts = useMemo(() => {
-    let requirement = 0
-    let task = 0
-    let bug = 0
-    for (const item of issues) {
-      if (item.category === 'requirement') requirement += 1
-      else if (item.category === 'task') task += 1
-      else if (item.category === 'bug') bug += 1
-    }
-    return { all: issues.length, requirement, task, bug }
-  }, [issues])
-
   const filteredIssues = useMemo(() => {
     const query = snap.issueQuery.trim().toLowerCase()
     return issues.filter((item) => {
@@ -117,10 +101,25 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
   }, [filteredIssues.length, issues.length, hasMorePages, isRefreshing, store])
 
   const tabs: [SegmentedTab<WorkItemFilter>, ...SegmentedTab<WorkItemFilter>[]] = [
-    { value: 'all', label: `${t('filterAll')}(${counts.all})`, id: 'gw-side-all', panelId: 'gw-side-items' },
-    { value: 'requirement', label: `${t('filterRequirement')}(${counts.requirement})`, id: 'gw-side-req', panelId: 'gw-side-items' },
-    { value: 'task', label: `${t('filterTask')}(${counts.task})`, id: 'gw-side-task', panelId: 'gw-side-items' },
-    { value: 'bug', label: `${t('filterBug')}(${counts.bug})`, id: 'gw-side-bug', panelId: 'gw-side-items' },
+    { value: 'all', label: `${t('filterAll')}(${totalCount})`, id: 'gw-side-all', panelId: 'gw-side-items' },
+    {
+      value: 'requirement',
+      label: categoryCounts === undefined ? t('filterRequirement') : `${t('filterRequirement')}(${categoryCounts.requirement})`,
+      id: 'gw-side-req',
+      panelId: 'gw-side-items',
+    },
+    {
+      value: 'task',
+      label: categoryCounts === undefined ? t('filterTask') : `${t('filterTask')}(${categoryCounts.task})`,
+      id: 'gw-side-task',
+      panelId: 'gw-side-items',
+    },
+    {
+      value: 'bug',
+      label: categoryCounts === undefined ? t('filterBug') : `${t('filterBug')}(${categoryCounts.bug})`,
+      id: 'gw-side-bug',
+      panelId: 'gw-side-items',
+    },
   ]
   if (active === undefined) return null
 
@@ -140,7 +139,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
   }
 
   return (
-    <section className={css.sidebar} aria-label={t('panel')}>
+    <section className={css.sidebar} aria-label={t('panel')} data-gitee-workbench-sidebar="">
       <div className={css.projectHeader}>
         <span className={css.projectName} title={`${active.enterprise.name} / ${active.program.name}`}>
           {active.program.name}
@@ -162,7 +161,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
       <div className={css.workItemsHeader}>
         <div className={css.sectionHead}>
           <span className={css.sectionLabel}>{t('navWorkItems')}</span>
-          <span className={css.mutedText}>{snap.issueQuery.trim() ? `${filteredIssues.length}` : `${filteredIssues.length}/${issues.length}`}</span>
+          <span className={css.mutedText}>{`${issues.length}/${totalCount}`}</span>
         </div>
         <SegmentedTabs
           size="sm"
@@ -182,7 +181,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSection
       </div>
 
       <ul
-        ref={bindIssueList}
+        ref={issueListRef}
         id="gw-side-items"
         className={css.workItemList}
         role="listbox"
