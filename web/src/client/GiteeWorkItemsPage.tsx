@@ -98,7 +98,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
 
   useEffect(() => {
     setComposerSession(undefined)
-    if (selectedItem === undefined || activityTab !== 'sessions') return
+    if (selectedItem === undefined) return
     let alive = true
     let reference: SessionReference | undefined
     void store.createWorkItemComposerSession(selectedItem.id).then(id => {
@@ -110,7 +110,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       if (alive) setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
     })
     return () => { alive = false; reference?.release() }
-  }, [activityTab, bridge, composerGeneration, selectedItem?.id, store, t])
+  }, [bridge, composerGeneration, selectedItem?.id, store, t])
 
   const onComposerSent = useCallback((sessionId: import('@deepseek-ai/dsh-session/types').SessionId) => {
     if (selectedItem === undefined) return
@@ -248,37 +248,27 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                       onClick={() => { setActivityTab('logs') }}>{t('workItemOperationLogs')}<span>{countItems(snap.workItemDetail?.operationLogs)}</span></button>
                   </nav>
                   {activityTab === 'sessions' ? <>
-                    {linkedSessions.map(({ session, status }) => <button key={session.id} type="button" className={css.linkedSessionCard}
-                      title={session.id}
-                      onClick={() => { bridge.selectPanel(null); bridge.openSession(session.id) }}>
-                      <span className={css.linkedSessionHeader}>
-                        <strong>{session.displayTitle ?? session.title ?? session.id}</strong>
-                        <span className={css.linkedSessionStatus} aria-label={t('sessionStatus')}>
-                          <StateDot state={status?.pendingInteraction ? 'warning'
-                            : status?.running === true || session.running ? 'ongoing'
-                              : status?.completionFailed ? 'error'
-                                : status?.completionUnread ? 'done' : 'idle'} />
-                          <span>{status?.pendingInteraction ? t('sessionNeedsAttention')
-                            : status?.running === true || session.running ? t('sessionInProgress')
-                              : status?.completionFailed ? t('sessionFailed')
-                                : status?.completionUnread ? t('sessionCompleted') : t('sessionIdle')}</span>
+                    <div className={css.linkedSessionList}>
+                      {linkedSessions.map(({ session, status }) => <button key={session.id} type="button" className={css.linkedSessionCard}
+                        title={session.id}
+                        onClick={() => { bridge.selectPanel(null); bridge.openSession(session.id) }}>
+                        <span className={css.linkedSessionHeader}>
+                          <strong>{session.displayTitle ?? session.title ?? session.id}</strong>
+                          <span className={css.linkedSessionStatus} aria-label={t('sessionStatus')}>
+                            <StateDot state={status?.pendingInteraction ? 'warning'
+                              : status?.running === true || session.running ? 'ongoing'
+                                : status?.completionFailed ? 'error'
+                                  : status?.completionUnread ? 'done' : 'idle'} />
+                            <span>{status?.pendingInteraction ? t('sessionNeedsAttention')
+                              : status?.running === true || session.running ? t('sessionInProgress')
+                                : status?.completionFailed ? t('sessionFailed')
+                                  : status?.completionUnread ? t('sessionCompleted') : t('sessionIdle')}</span>
+                          </span>
                         </span>
-                      </span>
-                      {session.updatedAt > 0 ? <span className={css.linkedSessionMeta}>
-                        {t('sessionLastActive', { time: relativeSessionTime(session.updatedAt, t) })}
-                      </span> : null}
-                    </button>)}
-                    <div className={css.linkedSessionComposer}>
-                      {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
-                      {composerSession ? <SessionProvider session={composerSession.reference}>
-                        {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: onComposerSent })
-                          : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: onComposerSent })
-                            : renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.bug, { onSent: onComposerSent })}
-                        {renderFactorySlot('conversation.content', {
-                          variant: 'embedded', phase: 'active', hero: false,
-                          onWorkspaceSelected: async () => {},
-                        }, { slots: { views: EmptyConversationView } })}
-                      </SessionProvider> : null}
+                        {session.updatedAt > 0 ? <span className={css.linkedSessionMeta}>
+                          {t('sessionLastActive', { time: relativeSessionTime(session.updatedAt, t) })}
+                        </span> : null}
+                      </button>)}
                     </div>
                   </>
                     : <DetailRecords value={activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs}
@@ -291,6 +281,18 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                       : detailTab === 'documents' ? <DetailRecords value={detailed?.documents} emptyLabel={t('workItemNoDocuments')} />
                         : detailTab === 'tests' ? <div className={css.detailEmpty}>{t('workItemTestsUnavailable')}</div>
                         : <DetailRecords value={snap.workItemDetail?.operationLogs} emptyLabel={t('workItemNoActivity')} />}
+          <div className={css.detailComposer}>
+            {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
+            {composerSession ? <SessionProvider session={composerSession.reference}>
+              {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: onComposerSent })
+                : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: onComposerSent })
+                  : renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.bug, { onSent: onComposerSent })}
+              {renderFactorySlot('conversation.content', {
+                variant: 'embedded', phase: 'active', hero: false,
+                onWorkspaceSelected: async () => {},
+              }, { slots: { views: EmptyConversationView } })}
+            </SessionProvider> : null}
+          </div>
         </aside>
       </> : null}
     </main>

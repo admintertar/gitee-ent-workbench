@@ -55,7 +55,7 @@
 .detailTab span { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 10px; background: var(--dsw-alias-bg-layer-3); font-size: 12px; }
 .detailTab:hover { color: var(--dsw-alias-label-primary); }
 .detailTabActive { border-bottom-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
-.detailContent { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 32px; }
+.detailContent { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; padding: 24px 32px 0; box-sizing: border-box; }
 .detailGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 32px; margin: 0; }
 .detailField { display: grid; min-width: 0; grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.3fr); align-items: baseline; gap: 12px; }
 .detailField dt { color: var(--dsw-alias-label-tertiary); font-size: 13px; font-weight: 600; }
@@ -64,18 +64,18 @@
 .descriptionSection h3 { margin: 0 0 18px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }
 .descriptionSection p { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detailEmpty { display: grid; flex: 1; place-items: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
-.detailRecords { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 1px; overflow-y: auto; margin: 0; padding: 8px 24px; list-style: none; }
+.detailRecords { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 1px; overflow-y: auto; margin: 0; padding: 8px 24px 196px; list-style: none; box-sizing: border-box; }
 .detailRecords li { display: flex; min-height: 58px; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .detailRecords li > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .detailRecords strong { overflow: hidden; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .detailRecords span { color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 .detailRecords a { flex: none; color: var(--dsw-alias-link); text-decoration: none; }
-.activitySection { margin: 96px -32px 0; padding: 0 32px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.activitySection { display: flex; min-height: 0; flex: 1; flex-direction: column; margin: 64px -32px 0; padding: 0 32px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
 .activityTabs { display: flex; gap: 0; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 .activityTab, .activityTabActive { display: inline-flex; min-height: 44px; align-items: center; gap: 7px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 13px; cursor: pointer; }
 .activityTab span, .activityTabActive span { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 10px; background: var(--dsw-alias-bg-layer-3); font-size: 11px; }
 .activityTabActive { border-bottom-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
-.activitySection .detailRecords { padding: 8px 0; }
+.activitySection .detailRecords { min-height: 0; padding: 8px 0; }
 .linkedSessionCard { display: flex; width: 100%; min-width: 0; flex-direction: column; align-items: stretch; gap: 10px; margin: 16px 0; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-surface-primary); color: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
 .linkedSessionCard:hover { border-color: var(--dsw-alias-border-selected); background: var(--dsw-alias-interactive-bg-hover); }
 .linkedSessionCard:focus-visible { outline: 2px solid var(--dsw-alias-border-selected); outline-offset: 2px; }
@@ -88,8 +88,13 @@
 .linkedSessionMeta { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px 14px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .linkedSessionMeta > span { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 .composerError { margin: 8px 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
-.linkedSessionComposer { margin: 16px 0 20px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l2); }
-.linkedSessionComposer :global([data-conversation-content]) { min-height: 168px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); overflow: hidden; }
+.linkedSessionList { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 180px; box-sizing: border-box; scrollbar-width: none; }
+.linkedSessionList::-webkit-scrollbar { display: none; }
+.detailComposer { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 180px; box-sizing: border-box; padding: 0 32px; overflow: visible; background: transparent; pointer-events: none; }
+.detailComposer :global([data-conversation-content]) { width: 100%; height: 180px; min-height: 180px; overflow: visible; background: transparent; pointer-events: none; --dsh-chat-content-width: 100%; --dsh-composer-card-max-width: 100%; --dsh-composer-side-clearance: 0px; }
+.detailComposer :global([data-conversation-region='composer']) { background: transparent !important; pointer-events: none; }
+.detailComposer :global([data-conversation-content] [data-conversation-scroll]) { background: transparent; }
+.detailComposer :global([data-composer-card]) { width: calc(100% + 7px); max-width: none; align-self: flex-start; pointer-events: auto; }
 .activityEmpty { padding: 24px 8px; color: var(--dsw-alias-label-tertiary); text-align: center; font-size: 13px; }
 
 @media (max-width: 900px) {
@@ -101,8 +106,9 @@
   .detailPanel { width: min(100vw, 820px); }
   .detailHeader { padding: 20px 20px 16px; }
   .detailTabs { padding: 0 8px; }
-  .detailContent { padding: 22px 20px; }
+  .detailContent { padding: 22px 20px 0; }
   .activitySection { margin-right: -20px; margin-left: -20px; padding-right: 20px; padding-left: 20px; }
+  .detailComposer { padding-right: 20px; padding-left: 20px; }
   .detailGrid { grid-template-columns: 1fr; }
   .detailField { grid-template-columns: minmax(112px, 0.8fr) minmax(0, 1.2fr); }
   .descriptionSection { margin-top: 40px; }
