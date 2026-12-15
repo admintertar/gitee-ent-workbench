@@ -88,6 +88,7 @@ function HarnessFrame({
   bridge,
   workspaces,
   sessions,
+  sessionStatuses,
   dict,
   renderFactorySlot,
   showAccountLauncher,
@@ -97,6 +98,7 @@ function HarnessFrame({
   readonly bridge: WorkbenchBridge
   readonly workspaces: WorkspaceSnapshot
   readonly sessions: SessionListState
+  readonly sessionStatuses: ReadonlyMap<string, { readonly running: boolean }>
   readonly dict: Record<WorkbenchLocaleKey, string> | undefined
   readonly renderFactorySlot: ((name: string, props: Record<string, unknown>) => unknown) | undefined
   readonly showAccountLauncher: boolean | undefined
@@ -114,7 +116,7 @@ function HarnessFrame({
     usePanelInfo: ((selector: (info: { activePanelId: null }) => unknown) => selector({ activePanelId: null })) as never,
     useDocumentPortal: (() => InlinePortal) as never,
     useDocumentViewport: (() => ({ width: 1440, height: 900 })) as never,
-    useSessionStatus: ((selector: (statuses: ReadonlyMap<string, { running: boolean }>) => unknown) => selector(new Map())) as never,
+    useSessionStatus: ((selector: (statuses: ReadonlyMap<string, { running: boolean }>) => unknown) => selector(sessionStatuses)) as never,
   }
 
   useEffect(() => {
@@ -181,6 +183,7 @@ function renderWorkbenchFrame(
   options: {
     workspaces?: WorkspaceSnapshot
     sessions?: SessionListState
+    sessionStatuses?: ReadonlyMap<string, { readonly running: boolean }>
     dict?: Record<WorkbenchLocaleKey, string>
     renderFactorySlot?: (name: string, props: Record<string, unknown>) => unknown
     showAccountLauncher?: boolean
@@ -194,6 +197,7 @@ function renderWorkbenchFrame(
       bridge={bridge}
       workspaces={options.workspaces ?? emptyWorkspaces}
       sessions={options.sessions ?? emptySessions}
+      sessionStatuses={options.sessionStatuses ?? new Map()}
       dict={options.dict}
       renderFactorySlot={options.renderFactorySlot}
       showAccountLauncher={options.showAccountLauncher}
@@ -563,15 +567,20 @@ describe('gitee-ent-workbench-web', () => {
 
     const sessionsSnapshot = {
       phase: 'ready',
-      ids: ['sess-99' as SessionId],
+      ids: ['sess-98' as SessionId, 'sess-99' as SessionId],
       byId: {
+        'sess-98': { id: 'sess-98' as SessionId, title: 'Idle session', blank: false } as unknown as SessionSnapshot,
         'sess-99': { id: 'sess-99' as SessionId, title: 'Earlier API Debug', blank: false } as unknown as SessionSnapshot,
       },
       current: undefined,
     } as unknown as SessionListState
 
     const bridge = makeBridge()
-    const view = renderWorkbenchFrame(bridge, { workspaces: workspacesSnapshot, sessions: sessionsSnapshot })
+    const view = renderWorkbenchFrame(bridge, {
+      workspaces: workspacesSnapshot,
+      sessions: sessionsSnapshot,
+      sessionStatuses: new Map([['sess-99', { running: true }]]),
+    })
 
     await screen.findByRole('heading', { name: 'Unified Platform' })
     expect(screen.getByRole('list', { name: '工作项会话' })).toBeTruthy()
@@ -581,6 +590,10 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
     expect(screen.getByText('Earlier API Debug')).toBeTruthy()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
+    const sessionCards = screen.getAllByRole('button').filter(button => button.className.includes('workItemCard'))
+    expect(sessionCards[0]?.textContent).toContain('Earlier API Debug')
+    expect(sessionCards[1]?.textContent).toContain('Idle session')
+    expect(sessionCards[0]?.querySelector('[role="img"][aria-label="会话进行中"]')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
     const sessionSearch = screen.getByRole('searchbox', { name: '搜索会话' })
     fireEvent.change(sessionSearch, { target: { value: 'missing-session' } })

@@ -716,7 +716,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             sendError(response, 400, 'invalid-work-item', '企业、项目和工作项 ID 必须有效。')
             return
           }
-          const key = workItemSessionKey(enterpriseId, programId, workItemId)
+          const requestedSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+          const key = workItemSessionKey(enterpriseId, programId, workItemId, requestedSessionId)
           const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : ''
           if (!workspaceId) {
             sendError(response, 400, 'workspace-required', '创建工作项会话需要有效的 DSH Workspace。')
@@ -731,24 +732,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           try {
             const existing = sessionBindings.table('bindings').get(key)
             if (existing !== undefined) {
-              if (typeof body?.context === 'string' && existing.context !== body.context) {
-                await sessionBindings.table('bindings').put(key, {
-                  ...existing,
-                  context: body.context,
-                  updatedAt: new Date().toISOString(),
-                })
-              }
               sendJson(response, 200, { sessionId: existing.sessionId, existing: true })
               return
             }
           const sessionController = (ctx as Context & {
             sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
           }).sessionController
-          const created = await sessionController.create({
+          const sessionId = requestedSessionId || (await sessionController.create({
             workspaceId: workspaceId as never,
             sessionId: `gitee-workitem-${createHash('sha256').update(key).digest('hex')}`,
-          })
-          const sessionId = created.sessionId
+          })).sessionId
           await sessionBindings.table('bindings').put(key, {
             enterpriseId,
             programId,

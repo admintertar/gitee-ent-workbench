@@ -20,8 +20,8 @@ export const workItemSessionDomain = defineDomain({
   tables: { bindings: domainTable<string, WorkItemSession>(workItemSessionSchema) },
 })
 
-export function workItemSessionKey(enterpriseId: number, programId: number, workItemId: number | string): string {
+export function workItemSessionKey(enterpriseId: number, programId: number, workItemId: number | string, sessionId = ''): string {
   return createHash('sha256')
-    .update(`${enterpriseId}:${programId}:${String(workItemId)}`)
+    .update(`${enterpriseId}:${programId}:${String(workItemId)}${sessionId === '' ? '' : `:${sessionId}`}`)
     .digest('hex')
 }

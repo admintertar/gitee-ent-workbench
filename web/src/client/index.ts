@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createWorkbenchApi } from './api.ts'
 import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
@@ -32,9 +33,10 @@ import {
 import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import { GiteeWorkItemsPage } from './GiteeWorkItemsPage.tsx'
+import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from './GiteeWorkItemsPage.tsx'
 import { GiteeSidebar } from './GiteeSidebar.tsx'
 import { WorkItemSessionMarker } from './WorkItemSessionMarker.tsx'
+import { WORK_ITEM_SESSION_SCOPE_SLOTS, WorkItemSessionScope } from './WorkItemSessionScope.tsx'
 import { GiteeBrandMark, GiteeBrandName } from './GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
@@ -49,6 +51,12 @@ export type { WorkbenchPageProps } from './WorkbenchPage.tsx'
 export type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 export type { WorkbenchBridge, WorkbenchStore } from './workbenchStore.ts'
 
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap {
+    giteeWorkbench: unknown
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     giteeWorkbench: WorkbenchLocaleKey
@@ -62,6 +70,15 @@ function createBridge(ctx: Context): WorkbenchBridge {
   return {
     api: createWorkbenchApi(),
     createWorkspace: input => ctx.workspaces.create(input),
+    createSession: (workspaceId, sessionId) => ctx.sessions.create({ workspaceId, sessionId }),
+    retainSession: sessionId => ctx.sessions.retain(sessionId, { source: 'giteeWorkbench', facets: { conversation: true } }),
+    sendSessionMessage: async (sessionId, text) => {
+      await ctx.sessions.using(sessionId, { source: 'giteeWorkbench' }, async reference => {
+        const binding = await reference.ready
+        const result = await binding.session.prompt([{ type: 'text', text }], 'queue')
+        if (!result.ok) throw new Error(result.error.message)
+      })
+    },
     refreshSessions: () => ctx.sessions.refresh(),
     startSession: (workspaceId, options) => { ctx.uiWorkspace.startSession(workspaceId, options) },
     openSession: (sessionId) => { ctx.uiWorkspace.openSession(sessionId) },
@@ -83,6 +100,12 @@ export function apply(ctx: Context): void {
   const store = createWorkbenchStore(bridge)
   const slotInjected: WorkbenchSlotInjected = { store, bridge }
   const t = ctx.locale.bind(NS)
+  ctx.effect(() => {
+    const disposers = Object.values(WORK_ITEM_SESSION_SCOPE_SLOTS).map(name => ctx.slots.inject(name, function* () {
+      yield ctx.slots.register({ name }, WorkItemSessionScope)
+    }))
+    return () => { for (const dispose of disposers) dispose() }
+  }, 'gitee-ent-workbench-web: work-item session scopes')
   ctx.effect(() => () => store.dispose(), 'gitee-ent-workbench-web: store')
   void store.bootstrap()
 
@@ -131,9 +154,9 @@ export function apply(ctx: Context): void {
           key: KNOWLEDGE_PANEL_ID,
           locale: NS,
         }, GiteeKnowledgePage),
-        () => ctx.slots.register({ name: 'main', key: REQUIREMENTS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'requirement' as const }) }, GiteeWorkItemsPage),
-        () => ctx.slots.register({ name: 'main', key: TASKS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'task' as const }) }, GiteeWorkItemsPage),
-        () => ctx.slots.register({ name: 'main', key: BUGS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'bug' as const }) }, GiteeWorkItemsPage),
+        () => ctx.slots.register({ name: 'main', key: REQUIREMENTS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'requirement' as const }), children: { [WORK_ITEM_SESSION_SCOPE_SLOTS.requirement]: { kind: 'single', scope: 'session' } } }, GiteeRequirementsPage),
+        () => ctx.slots.register({ name: 'main', key: TASKS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'task' as const }), children: { [WORK_ITEM_SESSION_SCOPE_SLOTS.task]: { kind: 'single', scope: 'session' } } }, GiteeTasksPage),
+        () => ctx.slots.register({ name: 'main', key: BUGS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'bug' as const }), children: { [WORK_ITEM_SESSION_SCOPE_SLOTS.bug]: { kind: 'single', scope: 'session' } } }, GiteeBugsPage),
       ]
 
       try {

@@ -23,6 +23,7 @@
     { "path": "../../dsh/packages/client/ui-renderer" },
     { "path": "../../dsh/packages/client/ui-session" },
     { "path": "../../dsh/packages/client/ui-session-status/tsconfig.client.json" },
+    { "path": "../../dsh/packages/client/ui-conversation/tsconfig.client.json" },
     { "path": "../../dsh/packages/core/system-prompt" },
     { "path": "../../dsh/packages/client/ui-settings/tsconfig.client.json" },
     { "path": "../../dsh/packages/client/ui-sidebar" },

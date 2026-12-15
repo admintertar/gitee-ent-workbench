@@ -50,7 +50,8 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
     return latest
   }, [snap.issuePageCache])
   const workItemSessions = useMemo(() => {
-    const workItemBySessionId = new Map(Object.entries(snap.workItemSessions).map(([workItemId, sessionId]) => [sessionId, workItemId]))
+    const workItemBySessionId = new Map(Object.entries(snap.workItemSessions)
+      .flatMap(([workItemId, sessionIds]) => sessionIds.map(sessionId => [sessionId, workItemId] as const)))
     return sessions.ids.map(sessionId => {
       const session = sessions.byId[sessionId]
       if (session === undefined) return undefined
@@ -58,7 +59,9 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
       return { session, workItemId, workItem: workItemId === undefined ? undefined : workItemById.get(workItemId) }
     })
       .filter((item): item is NonNullable<typeof item> => item !== undefined)
-  }, [sessions.byId, sessions.ids, snap.workItemSessions, workItemById])
+      .sort((left, right) => Number(sessionStatuses.get(right.session.id)?.running === true)
+        - Number(sessionStatuses.get(left.session.id)?.running === true))
+  }, [sessions.byId, sessions.ids, sessionStatuses, snap.workItemSessions, workItemById])
   const filteredSessions = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
     if (normalizedQuery === '') return workItemSessions

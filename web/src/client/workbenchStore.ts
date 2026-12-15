@@ -54,6 +54,9 @@ export type WorkItemFilter = 'all' | WorkItemCategory
 export interface WorkbenchBridge {
   readonly api: WorkbenchApiClient
   readonly createWorkspace: (input: { path: string }) => Promise<{ readonly workspaceId: WorkspaceId; readonly path: string }>
+  readonly createSession?: (workspaceId: WorkspaceId, sessionId: SessionId) => Promise<SessionId>
+  readonly retainSession?: (sessionId: SessionId) => import('@deepseek-ai/dsh-api-session-controller/client').SessionReference
+  readonly sendSessionMessage: (sessionId: SessionId, text: string) => Promise<void>
   readonly refreshSessions: () => Promise<void>
   readonly openSession: (sessionId: SessionId) => void
   readonly startSession: (workspaceId: WorkspaceId, options?: StartSessionOptions) => void
@@ -95,7 +98,7 @@ export interface WorkbenchSnapshot {
   readonly categoryFilter: WorkItemFilter
   readonly issueQuery: string
   readonly selectedWorkItemId: string | number | undefined
-  readonly workItemSessions: Readonly<Record<string, SessionId>>
+  readonly workItemSessions: Readonly<Record<string, readonly SessionId[]>>
   readonly workItemDetail: WorkItemDetailSnapshot | undefined
   readonly workItemDetailLoading: boolean
   readonly workItemDetailError: WorkbenchFailure | undefined
@@ -540,7 +543,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         }],
         issuesPageNumber: page,
         selectedWorkItemId,
-        workItemSessions: Object.fromEntries(bindings.bindings.map(binding => [String(binding.workItemId), binding.sessionId as SessionId])),
+        workItemSessions: bindings.bindings.reduce<Record<string, SessionId[]>>((all, binding) => {
+          const key = String(binding.workItemId)
+          ;(all[key] ??= []).push(binding.sessionId as SessionId)
+          return all
+        }, {}),
         phase: 'workbench',
         busyAction: null,
       })
@@ -917,7 +924,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     bridge.selectPanel(null)
   }
 
-  const openWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
+  const createWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
     const active = state.activeProject
     if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
     const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
@@ -940,21 +947,95 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       repositories: state.projectData?.repositories ?? [],
       item,
     })
+    const requestedSessionId = `gitee-workitem-${crypto.randomUUID()}` as SessionId
+    if (bridge.createSession === undefined || bridge.sendSessionMessage === undefined) {
+      throw new Error('当前 DSH 不支持在工作项详情中创建会话。')
+    }
+    await bridge.createSession(workspace.workspaceId, requestedSessionId)
     const result = await bridge.api.getOrCreateWorkItemSession({
       enterpriseId: active.enterprise.id,
       programId: active.program.id,
       workItemId,
+      sessionId: requestedSessionId,
       workspaceId: workspace.workspaceId,
       context,
     })
     const sessionId = result.sessionId as SessionId
     patchState(previous => ({
       ...previous,
-      workItemSessions: { ...previous.workItemSessions, [String(workItemId)]: sessionId },
+      workItemSessions: {
+        ...previous.workItemSessions,
+        [String(workItemId)]: [...(previous.workItemSessions[String(workItemId)] ?? []), sessionId],
+      },
     }))
     await bridge.refreshSessions()
-    bridge.openSession(sessionId)
+    return sessionId
+  }
+
+  const createWorkItemComposerSession = async (workItemId: number | string): Promise<SessionId> => {
+    const active = state.activeProject
+    if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
+    if (bridge.createSession === undefined) throw new Error('当前 DSH 不支持在工作项详情中创建会话。')
+    const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
+    const binding = {
+      ...active.binding,
+      localRootPath: workspace.path || active.binding.localRootPath,
+      workspaceId: workspace.workspaceId,
+      updatedAt: new Date().toISOString(),
+    }
+    updatePersisted(previous => upsertBinding(previous, binding))
+    patchState(previous => previous.activeProject === undefined ? previous : {
+      ...previous,
+      activeProject: { ...previous.activeProject, binding },
+    })
+    const sessionId = `gitee-workitem-${crypto.randomUUID()}` as SessionId
+    await bridge.createSession(workspace.workspaceId, sessionId)
+    const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
+    const context = item === undefined ? '' : buildWorkItemPrompt({
+      enterpriseName: active.enterprise.name,
+      programName: active.program.name,
+      localRootPath: binding.localRootPath,
+      repositories: state.projectData?.repositories ?? [],
+      item,
+    })
+    await bridge.api.getOrCreateWorkItemSession({
+      enterpriseId: active.enterprise.id,
+      programId: active.program.id,
+      workItemId,
+      sessionId,
+      workspaceId: workspace.workspaceId,
+      context,
+    })
+    await bridge.refreshSessions()
+    return sessionId
+  }
+
+  const bindWorkItemSession = async (workItemId: number | string, sessionId: SessionId): Promise<void> => {
+    patchState(previous => ({
+      ...previous,
+      workItemSessions: {
+        ...previous.workItemSessions,
+        [String(workItemId)]: [...(previous.workItemSessions[String(workItemId)] ?? []), sessionId],
+      },
+    }))
+  }
+
+  const openWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
+    const sessionId = state.workItemSessions[String(workItemId)]?.[0]
+    if (sessionId !== undefined) {
+      bridge.openSession(sessionId)
+      bridge.selectPanel(null)
+      return sessionId
+    }
+    const created = await createWorkItemSession(workItemId)
+    bridge.openSession(created)
     bridge.selectPanel(null)
+    return created
+  }
+
+  const startWorkItemSession = async (workItemId: number | string, text: string): Promise<SessionId> => {
+    const sessionId = await createWorkItemSession(workItemId)
+    await bridge.sendSessionMessage(sessionId, text)
     return sessionId
   }
 
@@ -1058,6 +1139,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     loadMoreIssues,
     openExistingSession,
     openWorkItemSession,
+    createWorkItemSession,
+    createWorkItemComposerSession,
+    bindWorkItemSession,
+    startWorkItemSession,
     loadWorkItemDetail,
     goToDirectoryRebind,
     goToPrograms,

@@ -1,22 +1,32 @@
 /** Work-item list for one of the three category panels. */
-import { useEffect, useRef, useState } from 'react'
-import { Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, Input, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, Input, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { NS } from './locales.ts'
 import type { WorkItemCategory } from './types.ts'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
+import { WORK_ITEM_SESSION_SCOPE_SLOTS } from './WorkItemSessionScope.tsx'
 import css from './GiteeWorkItemsPage.module.css'
 
 interface WorkItemsInjected extends WorkbenchSlotInjected {
   readonly category: Exclude<WorkItemCategory, 'other'>
 }
 
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<WorkItemsInjected>
+type WorkItemsPageProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderFactories & InjectFace<WorkItemsInjected>
+type RequirementPageProps = WorkItemsPageProps & PropsRenderSlots<typeof WORK_ITEM_SESSION_SCOPE_SLOTS.requirement>
+type TaskPageProps = WorkItemsPageProps & PropsRenderSlots<typeof WORK_ITEM_SESSION_SCOPE_SLOTS.task>
+type BugPageProps = WorkItemsPageProps & PropsRenderSlots<typeof WORK_ITEM_SESSION_SCOPE_SLOTS.bug>
 
 interface FilterOption {
   readonly id: string
   readonly name: string
+}
+
+function EmptyConversationView(_props: ConversationViewsProps) {
+  return null
 }
 
 function WorkItemFilter({ label, allLabel, value, options, onChange }: {
@@ -57,11 +67,19 @@ function useCategory(store: WorkbenchStore, category: WorkItemCategory) {
   return snap
 }
 
-export function GiteeWorkItemsPage({ store, category, t }: Props) {
+function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessionStatus, SessionProvider, renderSlot, renderFactorySlot }: WorkItemsPageProps & {
+  readonly SessionProvider: import('@deepseek-ai/dsh-client-ui-slots/client').SessionProviderComponent
+  readonly renderSlot: RequirementPageProps['renderSlot'] & TaskPageProps['renderSlot'] & BugPageProps['renderSlot']
+}) {
   const snap = useCategory(store, category)
+  const sessions = useSessions(list => list)
+  const sessionStatuses = useSessionStatus(statuses => statuses)
   const listRef = useRef<HTMLDivElement>(null)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
-  const [activityTab, setActivityTab] = useState<'notes' | 'logs'>('notes')
+  const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
+  const [composerSession, setComposerSession] = useState<{ readonly id: import('@deepseek-ai/dsh-session/types').SessionId; readonly reference: SessionReference }>()
+  const [composerError, setComposerError] = useState<string>()
+  const [composerGeneration, setComposerGeneration] = useState(0)
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
   const detailed = snap.workItemDetail?.workItemId !== undefined
@@ -72,6 +90,42 @@ export function GiteeWorkItemsPage({ store, category, t }: Props) {
   const total = snap.issueQuery.trim()
     ? snap.issuePage?.totalCount ?? issues.length
     : snap.projectData?.overview?.categoryCounts?.[category] ?? snap.issuePage?.totalCount ?? issues.length
+  const linkedSessionIds = snap.workItemSessions[String(selectedItem?.id ?? '')] ?? []
+  const linkedSessions = linkedSessionIds.flatMap(sessionId => {
+    const session = sessions.byId[sessionId]
+    return session === undefined ? [] : [{ session, status: sessionStatuses.get(sessionId) }]
+  })
+
+  useEffect(() => {
+    setComposerSession(undefined)
+    if (selectedItem === undefined || activityTab !== 'sessions') return
+    let alive = true
+    let reference: SessionReference | undefined
+    void store.createWorkItemComposerSession(selectedItem.id).then(id => {
+      if (!alive) return
+      reference = bridge.retainSession?.(id)
+      if (reference === undefined) throw new Error('当前 DSH 无法保留新会话。')
+      setComposerSession({ id, reference })
+    }).catch((error: unknown) => {
+      if (alive) setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
+    })
+    return () => { alive = false; reference?.release() }
+  }, [activityTab, bridge, composerGeneration, selectedItem?.id, store, t])
+
+  const onComposerSent = useCallback((sessionId: import('@deepseek-ai/dsh-session/types').SessionId) => {
+    if (selectedItem === undefined) return
+    setComposerError(undefined)
+    void store.bindWorkItemSession(selectedItem.id, sessionId).then(() => {
+      bridge.openSession(sessionId)
+      bridge.selectPanel(null)
+      setComposerSession(undefined)
+      setComposerGeneration(value => value + 1)
+    }).catch((error: unknown) => {
+      setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
+    })
+  }, [bridge, selectedItem, store, t])
+
+
 
   useEffect(() => {
     void store.loadWorkItemFilterData()
@@ -186,13 +240,49 @@ export function GiteeWorkItemsPage({ store, category, t }: Props) {
                 </section>
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>
+                    <button type="button" className={activityTab === 'sessions' ? css.activityTabActive : css.activityTab}
+                      onClick={() => { setActivityTab('sessions') }}>{t('workItemLinkedSessions')}<span>{linkedSessions.length}</span></button>
                     <button type="button" className={activityTab === 'notes' ? css.activityTabActive : css.activityTab}
                       onClick={() => { setActivityTab('notes') }}>{t('workItemComments')}<span>{countItems(snap.workItemDetail?.notes)}</span></button>
                     <button type="button" className={activityTab === 'logs' ? css.activityTabActive : css.activityTab}
                       onClick={() => { setActivityTab('logs') }}>{t('workItemOperationLogs')}<span>{countItems(snap.workItemDetail?.operationLogs)}</span></button>
                   </nav>
-                  <DetailRecords value={activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs}
-                    emptyLabel={activityTab === 'notes' ? t('workItemNoComments') : t('workItemNoOperationLogs')} />
+                  {activityTab === 'sessions' ? <>
+                    {linkedSessions.map(({ session, status }) => <button key={session.id} type="button" className={css.linkedSessionCard}
+                      title={session.id}
+                      onClick={() => { bridge.selectPanel(null); bridge.openSession(session.id) }}>
+                      <span className={css.linkedSessionHeader}>
+                        <strong>{session.displayTitle ?? session.title ?? session.id}</strong>
+                        <span className={css.linkedSessionStatus} aria-label={t('sessionStatus')}>
+                          <StateDot state={status?.pendingInteraction ? 'warning'
+                            : status?.running === true || session.running ? 'ongoing'
+                              : status?.completionFailed ? 'error'
+                                : status?.completionUnread ? 'done' : 'idle'} />
+                          <span>{status?.pendingInteraction ? t('sessionNeedsAttention')
+                            : status?.running === true || session.running ? t('sessionInProgress')
+                              : status?.completionFailed ? t('sessionFailed')
+                                : status?.completionUnread ? t('sessionCompleted') : t('sessionIdle')}</span>
+                        </span>
+                      </span>
+                      {session.updatedAt > 0 ? <span className={css.linkedSessionMeta}>
+                        {t('sessionLastActive', { time: relativeSessionTime(session.updatedAt, t) })}
+                      </span> : null}
+                    </button>)}
+                    <div className={css.linkedSessionComposer}>
+                      {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
+                      {composerSession ? <SessionProvider session={composerSession.reference}>
+                        {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: onComposerSent })
+                          : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: onComposerSent })
+                            : renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.bug, { onSent: onComposerSent })}
+                        {renderFactorySlot('conversation.content', {
+                          variant: 'embedded', phase: 'active', hero: false,
+                          onWorkspaceSelected: async () => {},
+                        }, { slots: { views: EmptyConversationView } })}
+                      </SessionProvider> : null}
+                    </div>
+                  </>
+                    : <DetailRecords value={activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs}
+                      emptyLabel={activityTab === 'notes' ? t('workItemNoComments') : t('workItemNoOperationLogs')} />}
                 </section>
               </div> : detailTab === 'children' ? <DetailRecords value={detailed?.children} emptyLabel={t('workItemNoChildren')} />
                 : detailTab === 'related' ? <DetailRecords value={snap.workItemDetail?.relatedIssues} emptyLabel={t('workItemNoRelatedItems')} />
@@ -205,6 +295,18 @@ export function GiteeWorkItemsPage({ store, category, t }: Props) {
       </> : null}
     </main>
   )
+}
+
+export function GiteeRequirementsPage(props: RequirementPageProps) {
+  return <GiteeWorkItemsPage {...props} category="requirement" />
+}
+
+export function GiteeTasksPage(props: TaskPageProps) {
+  return <GiteeWorkItemsPage {...props} category="task" />
+}
+
+export function GiteeBugsPage(props: BugPageProps) {
+  return <GiteeWorkItemsPage {...props} category="bug" />
 }
 
 function DetailField({ label, value }: { readonly label: string; readonly value: string | undefined }) {
@@ -271,4 +373,13 @@ function formatDate(value: string | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+}
+
+function relativeSessionTime(timestamp: number, t: PropsLocale<typeof NS>['t']): string {
+  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000))
+  if (elapsedMinutes < 1) return t('sessionTimeJustNow')
+  if (elapsedMinutes < 60) return t('sessionTimeMinutes', { n: elapsedMinutes })
+  const elapsedHours = Math.floor(elapsedMinutes / 60)
+  if (elapsedHours < 24) return t('sessionTimeHours', { n: elapsedHours })
+  return t('sessionTimeDays', { n: Math.floor(elapsedHours / 24) })
 }

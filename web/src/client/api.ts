@@ -117,6 +117,7 @@ export interface WorkbenchApiClient {
     enterpriseId: number
     programId: number
     workItemId: number | string
+    sessionId: string
     workspaceId: string
     context: string
   }): Promise<{ sessionId: string; existing: boolean }>
