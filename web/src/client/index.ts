@@ -65,7 +65,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Client services required before mounting the Gitee workbench in native DSH surfaces. */
-export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus']
+export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus']
 
 function createBridge(ctx: Context): WorkbenchBridge {
   return {
@@ -84,6 +84,7 @@ function createBridge(ctx: Context): WorkbenchBridge {
     refreshSessions: () => ctx.sessions.refresh(),
     startSession: (workspaceId, options) => { ctx.uiWorkspace.startSession(workspaceId, options) },
     openSession: (sessionId) => { ctx.uiWorkspace.openSession(sessionId) },
+    forkSession: (sessionId, onCreated) => ctx.uiWorkspace.forkSession(sessionId, onCreated, { allowMigration: false }),
     archiveSession: sessionId => ctx.uiWorkspace.archiveSession(sessionId),
     unarchiveSession: sessionId => ctx.uiWorkspace.unarchiveSession(sessionId),
     pinSession: sessionId => ctx.uiWorkspace.pinSession(sessionId),
@@ -106,6 +107,25 @@ export function apply(ctx: Context): void {
   const store = createWorkbenchStore(bridge)
   const slotInjected: WorkbenchSlotInjected = { store, bridge }
   const t = ctx.locale.bind(NS)
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'gitee-workbench-fork',
+    target: 'session',
+    order: 275,
+    resolve: target => {
+      const isWorkItemSession = Object.values(store.getSnapshot().workItemSessions)
+        .some(sessionIds => sessionIds.includes(target.sessionId))
+      return isWorkItemSession ? [{
+        id: 'fork-work-item',
+        label: t('workItemFork'),
+        failureLabel: t('workItemForkFailed'),
+        run: async () => {
+          await bridge.forkSession(target.sessionId, childSessionId => {
+            void store.bindForkedWorkItemSession(target.sessionId, childSessionId).catch(() => undefined)
+          })
+        },
+      }] : []
+    },
+  }), 'gitee-ent-workbench-web: fork work-item session')
   ctx.effect(() => {
     const disposers = Object.values(WORK_ITEM_SESSION_SCOPE_SLOTS).map(name => ctx.slots.inject(name, function* () {
       yield ctx.slots.register({ name }, WorkItemSessionScope)

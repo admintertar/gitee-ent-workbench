@@ -230,6 +230,56 @@ describe('gitee-ent-workbench-web', () => {
     expect(sidebarCss).toContain('data-gitee-workbench-sidebar')
   })
 
+  it('orders linked sessions with pinned sessions first and archived sessions last', async () => {
+    savePersistedState({
+      oauthClientId: 'client-id',
+      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
+      bindings: { '11:22': { enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform', workspaceId: 'ws-1', updatedAt: '2026-12-11T05:30:00.000Z' } },
+    })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input).replace('http://localhost', '')
+      if (url === '/gitee-ent-workbench/api/status') return makeJsonResponse({
+        connected: true, user: { id: 1, name: 'Alice' }, oauthExpiresAt: null, mcpTokenConfigured: true,
+        oauthClientId: null, oauthSecretConfigured: false,
+      })
+      if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({
+        program: { id: 22, name: 'Unified Platform', description: '' }, repositories: [], overview: {}, loadedAt: '2026-12-11T05:30:00.000Z', cached: false,
+      })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) return makeJsonResponse({
+        issues: [], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:30:00.000Z', cached: false,
+      })
+      if (url === '/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22') return makeJsonResponse({
+        bindings: [
+          { workItemId: 1, sessionId: 'session-ordinary', summary: { ident: 'TASK-1', title: 'Ordinary', category: 'task', typeLabel: '任务', stateName: '待处理' } },
+          { workItemId: 2, sessionId: 'session-pinned', summary: { ident: 'TASK-2', title: 'Pinned', category: 'task', typeLabel: '任务', stateName: '待处理' } },
+          { workItemId: 3, sessionId: 'session-archived', summary: { ident: 'TASK-3', title: 'Archived', category: 'task', typeLabel: '任务', stateName: '待处理' } },
+        ],
+      })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/issues?')) return makeJsonResponse({ issues: [], cached: false })
+      if (url.startsWith('/gitee-ent-workbench/api/issue-types?')) return makeJsonResponse({ types: [], cached: false })
+      throw new Error(`Unexpected fetch: ${url}`)
+    }))
+    const sessions = {
+      phase: 'ready', ids: ['session-ordinary', 'session-pinned', 'session-archived'],
+      byId: Object.fromEntries(['session-ordinary', 'session-pinned', 'session-archived'].map(id => [id, {
+        id, title: id, displayTitle: id, blank: false, updatedAt: 1, running: false, retainedBy: { mainView: 0 },
+      }])), current: undefined,
+    } as unknown as SessionListState
+    const workspaces = {
+      phase: 'ready', items: [], order: [], pinnedSessionIds: ['session-pinned'], archivedSessionIds: ['session-archived'],
+    } as unknown as WorkspaceSnapshot
+    const bridge = makeBridge()
+    renderWorkbenchFrame(bridge, { sessions, workspaces })
+
+    const cards = await screen.findAllByRole('button').then(buttons => buttons.filter(button => button.className.includes('workItemCard')))
+    expect(cards.map(card => card.textContent)).toEqual([
+      expect.stringContaining('Pinned'),
+      expect.stringContaining('Ordinary'),
+      expect.stringContaining('Archived'),
+    ])
+    expect(cards[2]?.hasAttribute('disabled')).toBe(true)
+  })
+
   it('classifies expired OAuth and invalid MCP credentials for the matching setup flow', async () => {
     expect(classifyWorkbenchFailure(401, 'gitee-oauth-invalid')).toBe('unauthorized')
     expect(classifyWorkbenchFailure(401, 'mcp-token-invalid')).toBe('mcp-token-required')
@@ -791,7 +841,7 @@ describe('gitee-ent-workbench-web', () => {
     }) as { PANEL_ID: string; inject: string[]; apply: (ctx: unknown) => void }
 
     expect(mod.PANEL_ID).toBe('gitee-workbench')
-    expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus'])
+    expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus'])
 
     const injectedSlots: string[] = []
     const registerSpecs: Array<{
@@ -871,6 +921,7 @@ describe('gitee-ent-workbench-web', () => {
       workspaces: { create: vi.fn(async ({ path }: { path: string }) => ({ workspaceId: 'ws-1' as WorkspaceId, path })) },
       sessions: { refresh: vi.fn(async () => {}) },
       uiWorkspace: { startSession: vi.fn(), openSession: vi.fn() },
+      contextMenus: { register: vi.fn(() => () => {}) },
       layout: { selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(), toggleSidebar: vi.fn() },
       slots: {
         entries: vi.fn((name: string) => [...registeredEntries]

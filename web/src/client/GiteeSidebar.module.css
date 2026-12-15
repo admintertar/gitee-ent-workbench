@@ -245,6 +245,11 @@
   border-color: var(--dsw-alias-border-selected);
 }
 
+.workItemCardArchived {
+  opacity: 0.58;
+  cursor: default;
+}
+
 @media (hover: hover) {
   .workItemCard:hover:not(.workItemCardSelected) {
     background: var(--dsw-alias-interactive-bg-hover);
@@ -298,6 +303,14 @@
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.sessionUnread {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-state-business-primary);
 }
 
 .workItemRunning {

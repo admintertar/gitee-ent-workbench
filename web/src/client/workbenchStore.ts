@@ -73,6 +73,7 @@ export interface WorkbenchBridge {
   readonly sendSessionMessage: (sessionId: SessionId, text: string) => Promise<void>
   readonly refreshSessions: () => Promise<void>
   readonly openSession: (sessionId: SessionId) => void
+  readonly forkSession: (sessionId: SessionId, onCreated?: (childSessionId: SessionId) => void) => Promise<SessionId>
   readonly archiveSession: (sessionId: SessionId) => Promise<void>
   readonly unarchiveSession: (sessionId: SessionId) => Promise<void>
   readonly pinSession: (sessionId: SessionId) => Promise<void>
@@ -199,6 +200,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     readonly context: string
     readonly workspaceId: WorkspaceId
   }>()
+  const pendingForkBindings = new Map<SessionId, Promise<void>>()
+  const boundForkSessions = new Set<SessionId>()
   let disposed = false
   let settingsOpener: ((sectionId?: string) => void) | undefined
   let refreshTimer: number | undefined
@@ -1090,6 +1093,61 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     await bridge.refreshSessions()
   }
 
+  const bindForkedWorkItemSession = (parentSessionId: SessionId, childSessionId: SessionId): Promise<void> => {
+    if (boundForkSessions.has(childSessionId)) return Promise.resolve()
+    const existingAttempt = pendingForkBindings.get(childSessionId)
+    if (existingAttempt !== undefined) return existingAttempt
+
+    const active = state.activeProject
+    if (active === undefined || !active.binding.workspaceId) return Promise.resolve()
+    const workItemId = Object.entries(state.workItemSessions)
+      .find(([, sessionIds]) => sessionIds.includes(parentSessionId))?.[0]
+    if (workItemId === undefined || state.workItemSessions[workItemId]?.includes(childSessionId)) {
+      boundForkSessions.add(childSessionId)
+      return Promise.resolve()
+    }
+
+    const item = state.issuePage?.issues.find(issue => String(issue.id) === workItemId)
+    const savedSummary = state.workItemSessionSummaries[workItemId]
+    const context = item === undefined ? '' : buildWorkItemPrompt({
+      enterpriseName: active.enterprise.name,
+      programName: active.program.name,
+      localRootPath: active.binding.localRootPath,
+      repositories: state.projectData?.repositories ?? [],
+      item,
+    })
+    const attempt = bridge.api.getOrCreateWorkItemSession({
+      enterpriseId: active.enterprise.id,
+      programId: active.program.id,
+      workItemId,
+      sessionId: childSessionId,
+      workspaceId: active.binding.workspaceId,
+      context,
+      ...(item === undefined ? savedSummary === undefined ? {} : { summary: savedSummary } : { summary: toWorkItemSessionSummary(item) }),
+      activate: true,
+    }).then(() => {
+      if (disposed) return
+      boundForkSessions.add(childSessionId)
+      patchState(previous => ({
+        ...previous,
+        workItemSessions: {
+          ...previous.workItemSessions,
+          [workItemId]: [...new Set([...(previous.workItemSessions[workItemId] ?? []), childSessionId])],
+        },
+        ...(item === undefined || savedSummary !== undefined ? {} : {
+          workItemSessionSummaries: { ...previous.workItemSessionSummaries, [workItemId]: toWorkItemSessionSummary(item) },
+        }),
+      }))
+    }).catch((error: unknown) => {
+      if (!disposed) patchState({ error: toWorkbenchFailure(error) })
+      throw error
+    }).finally(() => {
+      if (pendingForkBindings.get(childSessionId) === attempt) pendingForkBindings.delete(childSessionId)
+    })
+    pendingForkBindings.set(childSessionId, attempt)
+    return attempt
+  }
+
   const openWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
     const sessionId = state.workItemSessions[String(workItemId)]?.[0]
     if (sessionId !== undefined) {
@@ -1216,6 +1274,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     createWorkItemSession,
     createWorkItemComposerSession,
     bindWorkItemSession,
+    bindForkedWorkItemSession,
     startWorkItemSession,
     loadWorkItemDetail,
     goToDirectoryRebind,
