@@ -181,25 +181,26 @@
 }
 
 .workItemRow {
-  position: relative;
-  display: flex;
+  display: grid;
   min-width: 0;
 }
 
 .workItemRow .workItemCard {
+  grid-area: 1 / 1;
   flex: 1;
   min-width: 0;
   padding-right: 12px;
 }
 
 .rowActions {
-  position: absolute;
-  top: 8px;
-  right: 9px;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
   display: none;
   align-items: center;
   gap: 0;
-  padding: 4px 0 4px 12px;
+  padding: 0 0 0 12px;
+  margin: 7px 9px 0 0;
   background: linear-gradient(90deg, transparent, var(--dsw-alias-surface-primary) 28%);
   z-index: 1;
 }
@@ -269,7 +270,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding-right: 88px;
 }
 
 .workItemIdent {
