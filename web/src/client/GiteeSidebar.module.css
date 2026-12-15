@@ -157,7 +157,7 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px calc(8px - var(--dsh-scrollbar-width)) 6px 8px;
   list-style: none;
   display: flex;
   flex-direction: column;
