@@ -5,7 +5,7 @@ import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { WorkbenchSlotInjected } from './GiteeSidebar.tsx'
+import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import type { NS } from './locales.ts'
 import { buildWorkItemPrompt } from './normalize.ts'
 import { SetupViews } from './SetupViews.tsx'

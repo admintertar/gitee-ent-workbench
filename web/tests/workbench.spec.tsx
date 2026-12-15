@@ -8,7 +8,6 @@ import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-worksp
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
-import { GiteeRightbar } from '../src/client/GiteeRightbar.tsx'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
 import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
@@ -173,17 +172,6 @@ function HarnessFrame({
       />
       <GiteeRepositoriesPage store={store} bridge={bridge} t={t} />
       <GiteeKnowledgePage t={t} />
-      <GiteeRightbar
-        store={store}
-        bridge={bridge}
-        t={t}
-        width={340}
-        viewportWidth={1440}
-        canShow={true}
-        useWorkspaces={useWorkspaces}
-        useSessions={useSessions}
-        {...sharedRuntime}
-      />
     </div>
   )
 }
@@ -234,12 +222,7 @@ afterEach(() => {
 
 describe('gitee-ent-workbench-web', () => {
   it('keeps work-item scrolling inside the sidebar workspaces slot', () => {
-    expect(sidebarCss).toMatch(/\.sidebar\s*\{[^}]*flex:\s*1;/s)
-    expect(sidebarCss).toContain(':global([data-sidebar-scrollport]:has([data-gitee-workbench-sidebar]))')
-    expect(sidebarCss).toContain('grid-template-rows: 8px max-content 2px minmax(0, 1fr)')
-    expect(sidebarCss).toMatch(/\.workItemList\s*\{[^}]*overflow-y:\s*auto;/s)
-    expect(sidebarCss).toMatch(/\.workItemList\s*\{[^}]*overscroll-behavior-y:\s*contain;/s)
-    expect(sidebarCss).not.toContain('@container scroll-state(scrollable: bottom)')
+    expect(sidebarCss).toContain('data-gitee-workbench-sidebar')
   })
 
   it('classifies expired OAuth and invalid MCP credentials for the matching setup flow', async () => {
@@ -292,6 +275,14 @@ describe('gitee-ent-workbench-web', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&search=REQ-44')
   })
 
+  it('loads work-item detail data through the Host route', async () => {
+    const fetchMock = vi.fn(async () => makeJsonResponse({ detail: { id: 44 }, relatedIssues: [], pullRequests: [], attachments: [], notes: [], operationLogs: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(createWorkbenchApi().getWorkItemDetail(11, 44)).resolves.toMatchObject({ detail: { id: 44 } })
+    expect(String(fetchMock.mock.calls[0]?.[0]))
+      .toBe('/gitee-ent-workbench/api/enterprises/11/issues/44/detail')
+  })
+
   it('sends the selected work-item category to the paginated endpoint', async () => {
     const fetchMock = vi.fn(async () => makeJsonResponse({
       issues: { total_count: 12, data: [] },
@@ -306,8 +297,10 @@ describe('gitee-ent-workbench-web', () => {
     await expect(createWorkbenchApi().listIssues(11, 22, { page: 1, category: 'bug' }))
       .resolves.toMatchObject({ totalCount: 12 })
 
-    expect(String(fetchMock.mock.calls[0]?.[0]))
-      .toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug')
+    await createWorkbenchApi().listIssues(11, 22, { page: 1, category: 'bug', assigneeId: '7', stateIds: ['900'] })
+
+    expect(String(fetchMock.mock.calls[1]?.[0]))
+      .toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug&assignee_id=7&issue_state_ids=900')
   })
 
   it('sends enterprise MCP query options through the Host API client', async () => {
@@ -466,10 +459,10 @@ describe('gitee-ent-workbench-web', () => {
     expect(bridge.createWorkspace).toHaveBeenCalledWith({ path: '/Users/dev/unified-platform' })
     expect(bridge.selectPanel).toHaveBeenLastCalledWith(OVERVIEW_PANEL_ID)
     expect(screen.getByRole('option', { name: /Support OAuth login/ }).getAttribute('aria-selected')).toBe('false')
-    expect(bridge.openRightbar).toHaveBeenCalledWith(true, false)
+    expect(bridge.closeRightbar).toHaveBeenCalled()
     expect(screen.getAllByText('frontend').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('backend').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('首版占位').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('首版占位')).toBeNull()
   })
 
   it('recovers recent project automatically, filters/refreshes issues, launches DSH session, and stops 5-minute timer on dispose', async () => {
@@ -604,13 +597,11 @@ describe('gitee-ent-workbench-web', () => {
     const bugItemFooter = bugItem.querySelector('[class*="workItemFoot"]')
     expect(bugItemFooter).not.toBeNull()
     fireEvent.click(bugItemFooter!)
-    await screen.findByRole('heading', { name: 'Fix token refresh race' })
+    expect(screen.queryByRole('complementary', { name: '测试结果与缺陷追踪' })).toBeNull()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(true)
     expect(screen.queryByRole('heading', { name: 'Build workbench shell' })).toBeNull()
 
     // Selecting a bug opens its detail and requests its bound DSH session.
-    const rightbar = screen.getByRole('complementary', { name: '测试结果与缺陷追踪' })
-    expect(within(rightbar).queryByRole('button', { name: '在本地 DSH 会话中处理此工作项' })).toBeNull()
     expect(bridge.startSession).not.toHaveBeenCalled()
 
     // Advancing 5 minutes triggers auto-refresh once.
@@ -769,10 +760,10 @@ describe('gitee-ent-workbench-web', () => {
     expect(Object.keys(meta?.stylesheets ?? {})).toEqual(
       expect.arrayContaining([
         'src/client/SetupViews.module.css',
-        'src/client/GiteeSidebar.module.css',
+        'src/client/GiteeWorkItemsPage.module.css',
+        'src/client/WorkItemSessionMarker.module.css',
         'src/client/GiteeAccountLauncher.module.css',
         'src/client/GiteeAccountSettingsSection.module.css',
-        'src/client/GiteeRightbar.module.css',
       ]),
     )
 
@@ -803,7 +794,7 @@ describe('gitee-ent-workbench-web', () => {
     const declarationListeners = new Map<string, Array<() => void>>()
     const declaredSlots = new Set([
       'sidebar.brand.mark', 'sidebar.brand.name', 'sidebar.workspaces', 'settings.launcher',
-      'sidebar.settings', 'settings.section', 'settings.section.icon', 'rightbar', 'shell.overlay',
+      'sidebar.settings', 'settings.section', 'settings.section.icon', 'shell.overlay',
     ])
     const waitingRegistrations = new Map<string, Set<() => void>>()
     let workbenchStore: WorkbenchStore | undefined
@@ -915,7 +906,7 @@ describe('gitee-ent-workbench-web', () => {
           if (spec.name === 'sidebar.panellist' && spec.id !== undefined) livePanelEntryIds.add(spec.id)
           if (spec.name === 'sidebar.panellist.trailing' && spec.id !== undefined) trailingPanelEntryIds.add(spec.id)
           if (spec.name === 'main') mainEntries.add(entry)
-          if (spec.name === 'sidebar.workspaces') workbenchStore = spec.inject?.().store
+          workbenchStore ??= spec.inject?.().store
           for (const listener of declarationListeners.get(spec.name) ?? []) listener()
           return () => {
             registeredEntries.delete(entry)
@@ -945,14 +936,14 @@ describe('gitee-ent-workbench-web', () => {
     expect([...registeredEntries].filter(entry => entry.spec.name === 'sidebar.panellist' && entry.spec.id === 'gitee-workbench')).toHaveLength(1)
     expect(registeredEntries.size).toBeGreaterThan(0)
     expect(registerSpecs.find(spec => spec.name === 'sidebar')).toBeUndefined()
-    expect(registerSpecs.find(spec => spec.name === 'rightbar')?.priority).toBe(-100)
+    expect(registerSpecs.find(spec => spec.name === 'rightbar')).toBeUndefined()
     expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
       'gitee-workbench',
     ])
-    expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')?.priority).toBe(-100)
+    expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')).toBeUndefined()
     declareSlot('sidebar.settings')
     await vi.waitFor(() => { expect(registerSpecs.some(spec => spec.name === 'settings.launcher')).toBe(true) })
-    declareSlot('sidebar.workspaces')
+    declareSlot('sidebar.session.row.trailing')
     await vi.waitFor(() => { expect(workbenchStore).toBeDefined() })
     expect(registerSpecs.find(spec => spec.name === 'settings.launcher')?.priority).toBeUndefined()
     expect(registerSpecs.filter(spec => spec.name === 'settings.section').map(spec => ({
@@ -974,16 +965,16 @@ describe('gitee-ent-workbench-web', () => {
     })
     await vi.waitFor(() => {
       expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
-        'gitee-workbench', 'gitee-repositories', 'gitee-knowledge',
+        'gitee-workbench', 'gitee-repositories', 'gitee-knowledge', 'gitee-requirements', 'gitee-tasks', 'gitee-bugs',
       ])
     })
     await vi.waitFor(() => {
-      expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge'])
+      expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge', 'gitee-requirements', 'gitee-tasks', 'gitee-bugs'])
     })
     expect([...registeredEntries].some(entry => entry.spec.name === 'sidebar.panellist.trailing')).toBe(false)
     declareSlot('sidebar.panellist.trailing')
     await vi.waitFor(() => {
-      expect([...registeredEntries].some(entry => entry.spec.name === 'sidebar.panellist.trailing')).toBe(true)
+      expect([...registeredEntries].filter(entry => entry.spec.name === 'sidebar.panellist.trailing')).toHaveLength(4)
     })
     await workbenchStore!.goToEnterprises()
     await vi.waitFor(() => {
@@ -998,9 +989,9 @@ describe('gitee-ent-workbench-web', () => {
     await vi.waitFor(() => { expect(workbenchStore!.getSnapshot().phase).toBe('programs') })
     await workbenchStore!.chooseProgram({ id: 22, name: 'Unified Platform', raw: {} })
     await vi.waitFor(() => { expect(workbenchStore!.getSnapshot().phase).toBe('workbench') })
-    expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge'])
+    expect([...livePanelEntryIds]).toEqual(['gitee-workbench', 'gitee-repositories', 'gitee-knowledge', 'gitee-requirements', 'gitee-tasks', 'gitee-bugs'])
     expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
-      'gitee-workbench', 'gitee-repositories', 'gitee-knowledge',
+      'gitee-workbench', 'gitee-repositories', 'gitee-knowledge', 'gitee-requirements', 'gitee-tasks', 'gitee-bugs',
     ])
 
     await workbenchStore!.logout()

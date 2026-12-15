@@ -1,0 +1,5 @@
+.marker { max-width: 78px; overflow: hidden; font-size: 10px; text-overflow: ellipsis; }
+
+:global([data-row-key^='session:']:has([data-gitee-work-item-session])) {
+  background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+}

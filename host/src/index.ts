@@ -1018,6 +1018,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const perPage = parsePage(requestUrl.searchParams.get('per_page'), 20, 100)
           const search = requestUrl.searchParams.get('search')?.trim() ?? ''
           const category = requestUrl.searchParams.get('category')
+          const assigneeId = requestUrl.searchParams.get('assignee_id')
+          const stateIds = requestUrl.searchParams.get('issue_state_ids')
           if (search.length > 100) {
             sendError(response, 400, 'invalid-search', '工作项搜索词不能超过 100 个字符。')
             return
@@ -1028,6 +1030,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           }
           const issueQuery = new URLSearchParams({ page: String(page), per_page: String(perPage) })
           if (search) issueQuery.set('search', search)
+          if (assigneeId !== null && /^\d+$/.test(assigneeId)) issueQuery.set('assignee_id', assigneeId)
+          if (stateIds !== null && /^[\d,]+$/.test(stateIds)) issueQuery.set('issue_state_ids', stateIds)
           if (category !== null) {
             issueQuery.set('issue_type_category', category)
           }
@@ -1046,6 +1050,40 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             loadedAt: new Date().toISOString(),
           }
           sendJson(response, 200, { ...value, cached: false })
+          return
+        }
+
+        if (request.method === 'GET' && segments.length === 5 && segments[0] === 'enterprises'
+          && segments[2] === 'issues' && segments[4] === 'detail') {
+          if (await requireSession(request, response) === undefined) return
+          const enterpriseId = parseIdentifier(segments[1] ?? '')
+          const issueId = segments[3] ?? ''
+          if (enterpriseId === undefined || !/^[A-Za-z0-9_-]{1,100}$/.test(issueId)) {
+            sendError(response, 400, 'invalid-work-item-id', '企业 ID 或工作项 ID 无效。')
+            return
+          }
+          const credential = await requireMcpToken(response)
+          if (credential === undefined) return
+          const basePath = `/${enterpriseId}/issues/${encodeURIComponent(issueId)}`
+          const [detail, relatedIssues, pullRequests, attachments, notes, operationLogs] = await Promise.allSettled([
+            mcpEnterpriseRead(`${basePath}?qt=id`, credential.value),
+            mcpEnterpriseRead(`${basePath}/link_issues?page=1&per_page=100`, credential.value),
+            mcpEnterpriseRead(`${basePath}/link_pull_request?page=1&per_page=100`, credential.value),
+            mcpEnterpriseRead(`${basePath}/attach_files`, credential.value),
+            mcpEnterpriseRead(`${basePath}/notes?page=1&per_page=100&direction=desc`, credential.value),
+            mcpEnterpriseRead(`${basePath}/operate_logs?limit=100`, credential.value),
+          ])
+          if (detail.status === 'rejected') throw detail.reason
+          sendJson(response, 200, {
+            detail: detail.value,
+            relatedIssues: relatedIssues.status === 'fulfilled' ? relatedIssues.value : null,
+            pullRequests: pullRequests.status === 'fulfilled' ? pullRequests.value : null,
+            attachments: attachments.status === 'fulfilled' ? attachments.value : null,
+            notes: notes.status === 'fulfilled' ? notes.value : null,
+            operationLogs: operationLogs.status === 'fulfilled' ? operationLogs.value : null,
+            loadedAt: new Date().toISOString(),
+            cached: false,
+          })
           return
         }
 

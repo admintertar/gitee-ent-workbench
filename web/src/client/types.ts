@@ -52,12 +52,38 @@ export interface WorkItemSummary {
   readonly category: WorkItemCategory
   readonly typeLabel: string
   readonly stateName: string
+  readonly stateId?: number | string | undefined
   readonly priorityLabel?: string | undefined
+  readonly labels: readonly string[]
+  readonly createdAt?: string | undefined
+  readonly planStartedAt?: string | undefined
+  readonly deadline?: string | undefined
+  readonly assigneeId?: number | string | undefined
   readonly assigneeName?: string | undefined
   readonly authorName?: string | undefined
   readonly updatedAt?: string | undefined
   readonly htmlUrl?: string | undefined
   readonly raw: Record<string, unknown>
+}
+
+export interface WorkItemFilterOption {
+  readonly id: string
+  readonly name: string
+}
+
+export interface WorkItemFilterData {
+  readonly assignees: readonly WorkItemFilterOption[]
+  readonly statesByCategory: Readonly<Record<'requirement' | 'task' | 'bug', readonly WorkItemFilterOption[]>>
+}
+
+export interface WorkItemDetailSnapshot {
+  readonly workItemId: number | string
+  readonly detail: Record<string, unknown>
+  readonly relatedIssues: unknown
+  readonly pullRequests: unknown
+  readonly attachments: unknown
+  readonly notes: unknown
+  readonly operationLogs: unknown
 }
 
 export interface ProjectDataSnapshot {

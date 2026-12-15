@@ -27,6 +27,7 @@ const api = createWorkbenchApi()
 | `listIssueTypeStates(enterpriseId, issueTypeId, options)` | `GET /enterprises/{enterpriseId}/issue-states?issue_type_id=...` | `GET /{enterprise_id}/issue_types/{issue_type_id}/issue_states` |
 | `getUserInfo()` | `GET /user` | `GET /users` (相对于 MCP 企业 API 基址 `https://api.gitee.com/enterprises`，完整路径为 `/enterprises/users`) |
 | `listEnterpriseMembers(enterpriseId, options)` | `GET /enterprises/{enterpriseId}/members` | `GET /{enterprise_id}/members` |
+| `getWorkItemDetail(enterpriseId, workItemId)` | `GET /enterprises/{enterpriseId}/issues/{workItemId}/detail` | 工作项详情、子项、关联工作项、关联 PR、附件、评论和操作日志读取接口 |
 
 返回对象会保留 Gitee 原始数据结构并加 `cached: false`：`{ issues }`、`{ types }`、`{ states }`、`{ user }` 或 `{ members }`。列表通常是 `{ total_count, data }` 分页对象。类型记录带 `category`；单条工作项内的 `issue_type` 模型带 `id`、`title`。
 
@@ -60,6 +61,14 @@ const states = statesResult.states as { data: Array<{ id: number; title: string 
 ```
 
 `listIssueTypes` 的选项为 `search`、`sort`、`direction`、`program_id`、`scope`、`category`、`page`、`per_page`。`category` 可为 `task`、`bug`、`requirement`、`feature`。`listIssueTypeStates` 支持 `sort`（`created_at` / `updated_at`）、`direction`、`page`、`per_page`。
+
+### 获取工作项详情
+
+```ts
+const detail = await api.getWorkItemDetail(11, 44)
+```
+
+该按需接口通过 MCP Token 并行读取工作项详情、子工作项、关联工作项、关联代码评审、附件、评论及操作日志。详情读取失败时 Host 返回错误；其余关联列表分别读取，单个关联接口失败时对应字段为 `null`。Gitee 当前 SDK 未定义工作项关联测试用例查询接口，界面会明确展示该接口不可用。
 
 ### 用户与企业成员
 

@@ -103,8 +103,16 @@ export interface WorkbenchApiClient {
   listIssues(
     enterpriseId: number,
     programId: number,
-    options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other' },
+    options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other'; assigneeId?: string; stateIds?: string },
   ): Promise<IssuePageSnapshot>
+  getWorkItemDetail(enterpriseId: number, workItemId: number | string): Promise<{
+    detail: unknown
+    relatedIssues: unknown
+    pullRequests: unknown
+    attachments: unknown
+    notes: unknown
+    operationLogs: unknown
+  }>
   getOrCreateWorkItemSession(input: {
     enterpriseId: number
     programId: number
@@ -228,6 +236,8 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       const search = options.search?.trim()
       if (search) query.set('search', search)
       if (options.category) query.set('category', options.category)
+      if (options.assigneeId) query.set('assignee_id', options.assigneeId)
+      if (options.stateIds) query.set('issue_state_ids', options.stateIds)
       const data = await requestJson<{
         issues: unknown
         page: number
@@ -240,6 +250,9 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       )
       return normalizeIssuePage(data)
     },
+    getWorkItemDetail: (enterpriseId, workItemId) => requestJson(
+      `/enterprises/${enterpriseId}/issues/${encodeURIComponent(String(workItemId))}/detail`,
+    ),
     getOrCreateWorkItemSession: input => requestJson('/work-item-session', {
       method: 'POST',
       body: JSON.stringify(input),

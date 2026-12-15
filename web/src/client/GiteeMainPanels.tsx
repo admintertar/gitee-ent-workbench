@@ -1,15 +1,20 @@
 /** Stable DSH main-panel IDs and decorative panel-list icons. */
 import {
+  IconChecklistOutlineRegular,
   IconBranchOutlineRegular,
   IconDatabaseOutlineRegular,
   IconInfoOutlineRegular,
+  IconListPenOutlineRegular,
+  IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReactNode } from 'react'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import type { NS } from './locales.ts'
 
-export { KNOWLEDGE_PANEL_ID, OVERVIEW_PANEL_ID, REPOSITORIES_PANEL_ID } from './workbenchStore.ts'
+export {
+  BUGS_PANEL_ID, KNOWLEDGE_PANEL_ID, OVERVIEW_PANEL_ID, REQUIREMENTS_PANEL_ID, REPOSITORIES_PANEL_ID, TASKS_PANEL_ID,
+} from './workbenchStore.ts'
 
 export function OverviewPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
   return <IconInfoOutlineRegular size={size} />
@@ -23,6 +28,18 @@ export function KnowledgePanelIcon({ size }: PropsRuntime<'sidebar.panellist'>):
   return <IconDatabaseOutlineRegular size={size} />
 }
 
+export function RequirementsPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
+  return <IconChecklistOutlineRegular size={size} />
+}
+
+export function TasksPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
+  return <IconListPenOutlineRegular size={size} />
+}
+
+export function BugsPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
+  return <IconWarningOutlineRegular size={size} />
+}
+
 export function createRepositoryCount(store: WorkbenchStore) {
   return function RepositoryCount(_props: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
     const snap = useWorkbenchSnapshot(store)
@@ -31,6 +48,14 @@ export function createRepositoryCount(store: WorkbenchStore) {
   }
 }
 
-export function createPanelLabel(t: PropsLocale<typeof NS>['t'], key: 'panelOverview' | 'panelRepositories' | 'panelKnowledge') {
+export function createWorkItemCount(store: WorkbenchStore, category: 'requirement' | 'task' | 'bug') {
+  return function WorkItemCount(_props: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
+    const snap = useWorkbenchSnapshot(store)
+    const count = snap.projectData?.overview?.categoryCounts?.[category]
+    return count === undefined ? null : <span>{count}</span>
+  }
+}
+
+export function createPanelLabel(t: PropsLocale<typeof NS>['t'], key: 'panelOverview' | 'panelRepositories' | 'panelKnowledge' | 'filterRequirement' | 'filterTask' | 'filterBug') {
   return () => t(key)
 }

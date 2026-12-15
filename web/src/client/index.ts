@@ -15,17 +15,25 @@ import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
 import {
   createPanelLabel,
   createRepositoryCount,
+  createWorkItemCount,
+  BUGS_PANEL_ID,
+  BugsPanelIcon,
   KNOWLEDGE_PANEL_ID,
   KnowledgePanelIcon,
   OVERVIEW_PANEL_ID,
   OverviewPanelIcon,
   REPOSITORIES_PANEL_ID,
   RepositoriesPanelIcon,
+  REQUIREMENTS_PANEL_ID,
+  RequirementsPanelIcon,
+  TASKS_PANEL_ID,
+  TasksPanelIcon,
 } from './GiteeMainPanels.tsx'
-import { GiteeRightbar } from './GiteeRightbar.tsx'
 import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
-import { GiteeSidebar, type WorkbenchSlotInjected } from './GiteeSidebar.tsx'
+import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
+import { GiteeWorkItemsPage } from './GiteeWorkItemsPage.tsx'
+import { WorkItemSessionMarker } from './WorkItemSessionMarker.tsx'
 import { GiteeBrandMark, GiteeBrandName } from './GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
 import { WorkbenchPage } from './WorkbenchPage.tsx'
@@ -37,7 +45,7 @@ import {
 export { PANEL_ID } from './workbenchStore.ts'
 export type { WorkbenchLocaleKey } from './locales.ts'
 export type { WorkbenchPageProps } from './WorkbenchPage.tsx'
-export type { WorkbenchSlotInjected } from './GiteeSidebar.tsx'
+export type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 export type { WorkbenchBridge, WorkbenchStore } from './workbenchStore.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -122,6 +130,9 @@ export function apply(ctx: Context): void {
           key: KNOWLEDGE_PANEL_ID,
           locale: NS,
         }, GiteeKnowledgePage),
+        () => ctx.slots.register({ name: 'main', key: REQUIREMENTS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'requirement' as const }) }, GiteeWorkItemsPage),
+        () => ctx.slots.register({ name: 'main', key: TASKS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'task' as const }) }, GiteeWorkItemsPage),
+        () => ctx.slots.register({ name: 'main', key: BUGS_PANEL_ID, locale: NS, inject: () => ({ ...slotInjected, category: 'bug' as const }) }, GiteeWorkItemsPage),
       ]
 
       try {
@@ -143,12 +154,27 @@ export function apply(ctx: Context): void {
             locale: NS,
             inject: () => slotInjected,
           }, KnowledgePanelIcon)
+          yield ctx.slots.register({ name: 'sidebar.panellist', id: REQUIREMENTS_PANEL_ID, label: createPanelLabel(t, 'filterRequirement'), order: 40, locale: NS, inject: () => slotInjected }, RequirementsPanelIcon)
+          yield ctx.slots.register({ name: 'sidebar.panellist', id: TASKS_PANEL_ID, label: createPanelLabel(t, 'filterTask'), order: 50, locale: NS, inject: () => slotInjected }, TasksPanelIcon)
+          yield ctx.slots.register({ name: 'sidebar.panellist', id: BUGS_PANEL_ID, label: createPanelLabel(t, 'filterBug'), order: 60, locale: NS, inject: () => slotInjected }, BugsPanelIcon)
         }))
         projectPanelInjectionDisposers.push(ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
           name: 'sidebar.panellist.trailing',
           id: REPOSITORIES_PANEL_ID,
           inject: () => slotInjected,
         }, RepositoryCount)))
+        const workItemCounts = [
+          [REQUIREMENTS_PANEL_ID, 'requirement'],
+          [TASKS_PANEL_ID, 'task'],
+          [BUGS_PANEL_ID, 'bug'],
+        ] as const
+        for (const [id, category] of workItemCounts) {
+          projectPanelInjectionDisposers.push(ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+            name: 'sidebar.panellist.trailing',
+            id,
+            inject: () => slotInjected,
+          }, createWorkItemCount(store, category))))
+        }
         panelsRegistered = true
       } catch (error) {
         clearProjectPanels()
@@ -192,12 +218,13 @@ export function apply(ctx: Context): void {
     inject: () => slotInjected,
   }, GiteeBrandName))
 
-  ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
-    name: 'sidebar.workspaces',
-    priority: -100,
+  ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+    name: 'sidebar.session.row.trailing',
+    id: 'gitee-work-item',
+    order: 100,
     locale: NS,
     inject: () => slotInjected,
-  }, GiteeSidebar))
+  }, WorkItemSessionMarker))
 
   ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher',
@@ -221,10 +248,4 @@ export function apply(ctx: Context): void {
     locale: NS,
   }, GiteeSettingsIcon))
 
-  ctx.slots.inject('rightbar', () => ctx.slots.register({
-    name: 'rightbar',
-    priority: -100,
-    locale: NS,
-    inject: () => slotInjected,
-  }, GiteeRightbar))
 }

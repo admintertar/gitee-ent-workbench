@@ -7,6 +7,7 @@ import type {
   ProjectOverviewSnapshot,
   RepositorySummary,
   WorkItemCategory,
+  WorkItemFilterData,
   WorkItemSummary,
 } from './types.ts'
 
@@ -188,6 +189,11 @@ export function normalizeIssues(payload: unknown): { readonly issues: WorkItemSu
     const priorityLabel = asString(rec.priority_human) ?? asString(priorityObj.title) ?? asString(rec.priority)
     const assignee = asRecord(rec.assignee)
     const author = asRecord(rec.author)
+    const labels = Array.isArray(rec.labels) ? rec.labels.map((label) => {
+      if (typeof label === 'string') return label.trim()
+      const value = asRecord(label)
+      return asString(value.name) ?? asString(value.title) ?? ''
+    }).filter(Boolean) : []
     issues.push({
       id,
       ident,
@@ -196,7 +202,14 @@ export function normalizeIssues(payload: unknown): { readonly issues: WorkItemSu
       category,
       typeLabel,
       stateName,
+      stateId: asNumber(issueState.id) ?? asString(issueState.id) ?? asNumber(stateObj.id) ?? asString(stateObj.id)
+        ?? asNumber(rec.issue_state_id) ?? asString(rec.issue_state_id) ?? asNumber(rec.state_id) ?? asString(rec.state_id),
       priorityLabel,
+      labels,
+      createdAt: asString(rec.created_at),
+      planStartedAt: asString(rec.plan_started_at),
+      deadline: asString(rec.deadline),
+      assigneeId: asNumber(assignee.id) ?? asString(assignee.id),
       assigneeName: asString(assignee.name) ?? asString(assignee.login),
       authorName: asString(author.name) ?? asString(author.login),
       updatedAt: asString(rec.updated_at) ?? asString(rec.created_at),
@@ -259,6 +272,41 @@ export function normalizeIssuePage(payload: {
     ...(totalCount === undefined ? {} : { totalCount }),
     loadedAt: payload.loadedAt,
     cached: payload.cached,
+  }
+}
+
+/** Normalize enterprise members and issue states used by the work-item filters. */
+export function normalizeWorkItemFilterData(members: unknown, states: Readonly<Record<'requirement' | 'task' | 'bug', unknown>>): WorkItemFilterData {
+  const assignees = unwrapList(members).items.flatMap((value) => {
+    const member = asRecord(value)
+    const user = asRecord(member.user)
+    const id = asNumber(user.id) ?? asString(user.id) ?? asNumber(member.user_id) ?? asString(member.user_id)
+      ?? asNumber(member.id) ?? asString(member.id)
+    const name = asString(member.name) ?? asString(member.username) ?? asString(user.name) ?? asString(user.username)
+    return id === undefined || name === undefined ? [] : [{ id: String(id), name }]
+  })
+  const normalizeStates = (payload: unknown) => unwrapList(payload).items.flatMap((value) => {
+    const state = asRecord(value)
+    const id = asNumber(state.id) ?? asString(state.id)
+    const name = asString(state.title) ?? asString(state.name)
+    return id === undefined || name === undefined ? [] : [{ id: String(id), name }]
+  })
+  const uniqueStates = (entries: ReturnType<typeof normalizeStates>) => {
+    const byName = new Map<string, string[]>()
+    for (const entry of entries) {
+      const ids = byName.get(entry.name) ?? []
+      if (!ids.includes(entry.id)) ids.push(entry.id)
+      byName.set(entry.name, ids)
+    }
+    return [...byName].map(([name, ids]) => ({ id: ids.join(','), name }))
+  }
+  return {
+    assignees,
+    statesByCategory: {
+      requirement: uniqueStates(normalizeStates(states.requirement)),
+      task: uniqueStates(normalizeStates(states.task)),
+      bug: uniqueStates(normalizeStates(states.bug)),
+    },
   }
 }
 

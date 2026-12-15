@@ -189,6 +189,14 @@ async function boot(
     if (url.pathname === '/enterprises/11/issues') {
       return jsonResponse({ total_count: 1, data: [{ id: 44, issue_type: { id: 114, title: '缺陷' } }] })
     }
+    if (url.pathname === '/enterprises/11/issues/44') {
+      return jsonResponse({ id: 44, ident: 'BUG-44', title: 'Example issue detail', children: [{ id: 45, title: 'Child issue' }] })
+    }
+    if (url.pathname === '/enterprises/11/issues/44/link_issues') return jsonResponse({ total_count: 1, data: [{ id: 46, ident: 'TASK-46', title: 'Related issue' }] })
+    if (url.pathname === '/enterprises/11/issues/44/link_pull_request') return jsonResponse([{ id: 47, title: 'Fix issue #44', html_url: 'https://gitee.com/example/pulls/47' }])
+    if (url.pathname === '/enterprises/11/issues/44/attach_files') return jsonResponse([{ id: 48, name: 'design.png', download_url: 'https://gitee.com/attach/design.png' }])
+    if (url.pathname === '/enterprises/11/issues/44/notes') return jsonResponse({ total_count: 1, data: [{ id: 49, content: 'Comment' }] })
+    if (url.pathname === '/enterprises/11/issues/44/operate_logs') return jsonResponse([{ id: 50, content: 'Updated status' }])
     if (url.pathname === '/enterprises/11/members') {
       return jsonResponse({ total_count: 1, data: [{ id: 7, username: 'workbench-user' }] })
     }
@@ -421,6 +429,14 @@ describe('Gitee Enterprise workbench Host', () => {
         hasMore: false,
       })
 
+      await requestJson(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&assignee_id=7&issue_state_ids=900`,
+        { headers: { cookie: sessionCookie } },
+      )
+      const filteredProgramIssueQuery = fixture.requests.findLast(record => record.url.pathname === '/enterprises/11/programs/22/issues')?.url.searchParams
+      expect(filteredProgramIssueQuery?.get('assignee_id')).toBe('7')
+      expect(filteredProgramIssueQuery?.get('issue_state_ids')).toBe('900')
+
       const mcpIssueList = await requestJson<{ issues: { total_count: number }; cached: boolean }>(
         `${fixture.origin}/gitee-ent-workbench/api/enterprises/issues?enterprise_id=11&program_id=22&state=open&issue_type_id=114&issue_state_ids=900&assignee_id=7&page=2&per_page=10&ignored=value`,
         { headers: { cookie: sessionCookie } },
@@ -446,6 +462,25 @@ describe('Gitee Enterprise workbench Host', () => {
       )
       expect(states.value.states.data[0]?.id).toBe(900)
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issue_types/114/issue_states')).toBe(true)
+
+      const workItemDetail = await requestJson<{
+        detail: { ident: string; children: Array<{ id: number }> }
+        relatedIssues: { data: Array<{ id: number }> }
+        pullRequests: Array<{ id: number }>
+        attachments: Array<{ id: number }>
+        notes: { data: Array<{ id: number }> }
+        operationLogs: Array<{ id: number }>
+      }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail`, { headers: { cookie: sessionCookie } })
+      expect(workItemDetail.value).toMatchObject({
+        detail: { ident: 'BUG-44', children: [{ id: 45 }] },
+        relatedIssues: { data: [{ id: 46 }] },
+        pullRequests: [{ id: 47 }],
+        attachments: [{ id: 48 }],
+        notes: { data: [{ id: 49 }] },
+        operationLogs: [{ id: 50 }],
+        cached: false,
+      })
+      expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issues/44' && record.url.searchParams.get('qt') === 'id')).toBe(true)
 
       const currentUser = await requestJson<{ user: { id: number } }>(
         `${fixture.origin}/gitee-ent-workbench/api/user`, { headers: { cookie: sessionCookie } },
