@@ -453,19 +453,20 @@ describe('gitee-ent-workbench-web', () => {
     // Entering workbench opens the overview panel without selecting a work item.
     await screen.findByRole('heading', { name: 'Unified Platform' })
     expect(screen.queryByRole('list', { name: '进入工作台的设置进度' })).toBeNull()
-    expect(screen.getByRole('listbox', { name: '工作项' })).toBeTruthy()
+    expect(screen.getByRole('list', { name: '工作项会话' })).toBeTruthy()
+    expect(screen.queryByRole('listbox', { name: '工作项' })).toBeNull()
     expect(OVERVIEW_PANEL_ID).toBe(PANEL_ID)
     expect([REPOSITORIES_PANEL_ID, KNOWLEDGE_PANEL_ID]).toEqual(['gitee-repositories', 'gitee-knowledge'])
     expect(bridge.createWorkspace).toHaveBeenCalledWith({ path: '/Users/dev/unified-platform' })
     expect(bridge.selectPanel).toHaveBeenLastCalledWith(OVERVIEW_PANEL_ID)
-    expect(screen.getByRole('option', { name: /Support OAuth login/ }).getAttribute('aria-selected')).toBe('false')
+    expect(screen.queryByRole('option', { name: /Support OAuth login/ })).toBeNull()
     expect(bridge.closeRightbar).toHaveBeenCalled()
     expect(screen.getAllByText('frontend').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('backend').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('首版占位')).toBeNull()
   })
 
-  it('recovers recent project automatically, filters/refreshes issues, launches DSH session, and stops 5-minute timer on dispose', async () => {
+  it('recovers recent project automatically, shows DSH sessions, and stops 5-minute timer on dispose', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
     savePersistedState({
@@ -573,49 +574,39 @@ describe('gitee-ent-workbench-web', () => {
     const view = renderWorkbenchFrame(bridge, { workspaces: workspacesSnapshot, sessions: sessionsSnapshot })
 
     await screen.findByRole('heading', { name: 'Unified Platform' })
-    expect(screen.getByRole('tab', { name: '全部(114)' })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: '需求(1)' })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: '任务(101)' })).toBeTruthy()
-    expect(screen.getByRole('tab', { name: '缺陷(12)' })).toBeTruthy()
-    expect(screen.getByText('2/114')).toBeTruthy()
+    expect(screen.getByRole('list', { name: '工作项会话' })).toBeTruthy()
     expect(screen.queryByText('5 分钟缓存')).toBeNull()
-    expect(screen.getAllByTitle('Acme Corp / Unified Platform')).toHaveLength(1)
+    expect(screen.queryByTitle('Acme Corp / Unified Platform')).toBeNull()
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
-    expect(screen.queryByText('Earlier API Debug')).toBeNull()
+    expect(screen.getByText('Earlier API Debug')).toBeTruthy()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
-    expect(screen.getByRole('option', { name: /Build workbench shell/ }).getAttribute('aria-selected')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
+    const sessionSearch = screen.getByRole('searchbox', { name: '搜索会话' })
+    fireEvent.change(sessionSearch, { target: { value: 'missing-session' } })
+    expect(screen.getByText('没有匹配的会话。')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '关闭会话搜索' }))
+    expect(screen.getByText('Earlier API Debug')).toBeTruthy()
 
-    // The refresh action reloads current Gitee project and work-item data.
-    fireEvent.click(screen.getByRole('button', { name: '刷新数据' }))
-    await waitFor(() => { expect(issueLoadCalls).toBe(2) })
-
-    // Filter to bugs only.
-    fireEvent.click(screen.getByRole('tab', { name: '缺陷(12)' }))
-    const bugItem = await screen.findByRole('option', { name: /Fix token refresh race/ })
-    expect(bugItem.getAttribute('aria-selected')).toBe('false')
-    const bugItemFooter = bugItem.querySelector('[class*="workItemFoot"]')
-    expect(bugItemFooter).not.toBeNull()
-    fireEvent.click(bugItemFooter!)
-    expect(screen.queryByRole('complementary', { name: '测试结果与缺陷追踪' })).toBeNull()
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(true)
-    expect(screen.queryByRole('heading', { name: 'Build workbench shell' })).toBeNull()
-
-    // Selecting a bug opens its detail and requests its bound DSH session.
+    // Browsing work-item categories stays in the three main panels.
+    expect(screen.queryByRole('tab', { name: '缺陷(12)' })).toBeNull()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: /Earlier API Debug/ }))
+    expect(bridge.openSession).toHaveBeenCalledWith('sess-99')
     expect(bridge.startSession).not.toHaveBeenCalled()
 
     // Advancing 5 minutes triggers auto-refresh once.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
     })
-    expect(issueLoadCalls).toBe(4)
+    expect(issueLoadCalls).toBe(2)
 
     // Unmounting disposes the store and stops the 5-minute refresh timer.
     view.unmount()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
     })
-    expect(issueLoadCalls).toBe(4)
+    expect(issueLoadCalls).toBe(2)
   })
 
   it('preserves recent project binding and offers retry on network failure during recovery', async () => {
@@ -940,7 +931,7 @@ describe('gitee-ent-workbench-web', () => {
     expect([...mainEntries].map(entry => entry.spec.key)).toEqual([
       'gitee-workbench',
     ])
-    expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')).toBeUndefined()
+    expect(registerSpecs.find(spec => spec.name === 'sidebar.workspaces')?.priority).toBe(-100)
     declareSlot('sidebar.settings')
     await vi.waitFor(() => { expect(registerSpecs.some(spec => spec.name === 'settings.launcher')).toBe(true) })
     declareSlot('sidebar.session.row.trailing')

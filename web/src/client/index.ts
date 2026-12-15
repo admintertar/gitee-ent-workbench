@@ -33,6 +33,7 @@ import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { GiteeWorkItemsPage } from './GiteeWorkItemsPage.tsx'
+import { GiteeSidebar } from './GiteeSidebar.tsx'
 import { WorkItemSessionMarker } from './WorkItemSessionMarker.tsx'
 import { GiteeBrandMark, GiteeBrandName } from './GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
@@ -217,6 +218,13 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: () => slotInjected,
   }, GiteeBrandName))
+
+  ctx.slots.inject('sidebar.workspaces', () => ctx.slots.register({
+    name: 'sidebar.workspaces',
+    priority: -100,
+    locale: NS,
+    inject: () => slotInjected,
+  }, GiteeSidebar))
 
   ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
     name: 'sidebar.session.row.trailing',

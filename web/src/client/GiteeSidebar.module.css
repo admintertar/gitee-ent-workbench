@@ -6,6 +6,61 @@
   box-sizing: border-box;
 }
 
+.sessionHeader {
+  display: flex;
+  min-height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 14px;
+}
+
+.sessionHeaderTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionHeaderButton {
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.sessionHeaderButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+
+.sessionSearch {
+  width: 100%;
+  height: 36px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  outline: none;
+  background: var(--dsw-alias-interactive-bg-default);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sessionSearch:focus { border-color: var(--dsw-alias-border-selected); }
+
+.sessionSearch::placeholder { color: var(--dsw-alias-label-tertiary); }
+
 /* Keep DSH's panel navigation in its natural row and give the workspaces slot
    the remaining sidebar height. Its list can then scroll without moving the
    navigation, project name, filters, or search field. */
@@ -111,12 +166,17 @@
 
 .workItemCard {
   display: flex;
+  width: 100%;
+  box-sizing: border-box;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 10px;
+  padding: 9px 12px;
   border-radius: var(--dsw-radius-sm);
   border: 0.5px solid transparent;
   background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
   cursor: pointer;
 }
 
@@ -147,6 +207,8 @@
   text-align: left;
   width: 100%;
 }
+
+.workItemMain { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 
 .workItemTop {
   display: flex;
