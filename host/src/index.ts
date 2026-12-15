@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import z from '@deepseek-ai/schemastery'
-import { workItemSessionDomain, workItemSessionKey } from './work-item-sessions.ts'
+import { workItemSessionDomain, workItemSessionKey, workItemSessionSummarySchema } from './work-item-sessions.ts'
 
 /** Cordis function-plugin name. */
 export const name = 'gitee-ent-workbench-host'
@@ -711,7 +711,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             .filter((record): record is NonNullable<typeof record> => record !== undefined
               && record.active !== false
               && record.enterpriseId === enterpriseId && record.programId === programId)
-            .map(record => ({ workItemId: record.workItemId, sessionId: record.sessionId }))
+            .map(record => ({
+              workItemId: record.workItemId,
+              sessionId: record.sessionId,
+              ...(record.summary === undefined ? {} : { summary: record.summary }),
+            }))
           sendJson(response, 200, { bindings })
           return
         }
@@ -734,6 +738,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             ? `session:${enterpriseId}:${programId}:${requestedSessionId}`
             : key
           const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : ''
+          const summaryResult = body?.summary === undefined ? undefined : workItemSessionSummarySchema.safeParse(body.summary)
+          if (summaryResult && !summaryResult.success) {
+            sendError(response, 400, 'invalid-work-item-summary', '工作项摘要字段无效。')
+            return
+          }
+          const summary = summaryResult?.data
           if (!workspaceId) {
             sendError(response, 400, 'workspace-required', '创建工作项会话需要有效的 DSH Workspace。')
             return
@@ -752,6 +762,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
                   ...existing,
                   active: true,
                   ...(typeof body?.context === 'string' ? { context: body.context } : {}),
+                  ...(summary === undefined ? {} : { summary }),
                   updatedAt: new Date().toISOString(),
                 })
               }
@@ -782,6 +793,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             sessionId,
             active: activate,
             ...(typeof body?.context === 'string' ? { context: body.context } : {}),
+            ...(summary === undefined ? {} : { summary }),
             updatedAt: new Date().toISOString(),
           }
           await sessionBindings.table('bindings').put(recordKey, record)

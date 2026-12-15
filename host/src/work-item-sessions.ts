@@ -2,12 +2,22 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 
+export const workItemSessionSummarySchema = z.object({
+  ident: z.string(),
+  title: z.string(),
+  category: z.enum(['requirement', 'task', 'bug', 'other']),
+  typeLabel: z.string(),
+  stateName: z.string(),
+  assigneeName: z.string().optional(),
+})
+
 const workItemSessionSchema = z.object({
   enterpriseId: z.number().int().positive(),
   programId: z.number().int().positive(),
   workItemId: z.union([z.number().int(), z.string()]),
   sessionId: z.string().min(1),
   context: z.string().optional(),
+  summary: workItemSessionSummarySchema.optional(),
   active: z.boolean().default(true),
   updatedAt: z.string().datetime(),
 })

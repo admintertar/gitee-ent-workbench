@@ -389,17 +389,36 @@ describe('Gitee Enterprise workbench Host', () => {
             workItemId: 44,
             workspaceId: 'workspace-test',
             context: 'Gitee work item REQ-44: support OAuth login',
+            summary: {
+              ident: 'REQ-44',
+              title: 'Support OAuth login',
+              category: 'requirement',
+              typeLabel: '需求',
+              stateName: '进行中',
+              assigneeName: 'Alice',
+            },
           }),
         },
       )
       expect(created.response.status).toBe(200)
       expect(created.value.sessionId).toBe('session-test')
 
-      const listed = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string }> }>(
+      const listed = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string; summary?: unknown }> }>(
         `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`,
       )
       expect(listed.response.status).toBe(200)
-      expect(listed.value.bindings).toEqual([{ workItemId: 44, sessionId: 'session-test' }])
+      expect(listed.value.bindings).toEqual([{
+        workItemId: 44,
+        sessionId: 'session-test',
+        summary: {
+          ident: 'REQ-44',
+          title: 'Support OAuth login',
+          category: 'requirement',
+          typeLabel: '需求',
+          stateName: '进行中',
+          assigneeName: 'Alice',
+        },
+      }])
       const promptContext = fixture.promptContexts.get('gitee-ent-workbench:work-item')
       expect(promptContext?.text({ agent: { session: { id: 'session-test' } } })).toContain('support OAuth login')
     } finally {

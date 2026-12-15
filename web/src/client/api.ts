@@ -122,10 +122,11 @@ export interface WorkbenchApiClient {
     sessionId: string
     workspaceId: string
     context: string
+    summary?: import('./types.ts').WorkItemSessionSummary
     activate?: boolean
   }): Promise<{ sessionId: string; existing: boolean }>
   listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
-    bindings: Array<{ workItemId: number | string; sessionId: string }>
+    bindings: Array<{ workItemId: number | string; sessionId: string; summary?: import('./types.ts').WorkItemSessionSummary }>
   }>
   listEnterpriseIssues(enterpriseId: number, options?: EnterpriseIssueQuery): Promise<{ issues: unknown; cached: boolean }>
   listIssueTypes(enterpriseId: number, options?: IssueTypeQuery): Promise<{ types: unknown; cached: boolean }>

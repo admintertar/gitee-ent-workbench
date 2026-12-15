@@ -26,6 +26,8 @@ import type {
   WorkItemCategory,
   WorkItemFilterData,
   WorkItemDetailSnapshot,
+  WorkItemSummary,
+  WorkItemSessionSummary,
 } from './types.ts'
 
 export const OVERVIEW_PANEL_ID = 'gitee-workbench' as MainPanelId
@@ -37,6 +39,17 @@ export const KNOWLEDGE_PANEL_ID = 'gitee-knowledge' as MainPanelId
 export const PANEL_ID = OVERVIEW_PANEL_ID
 export const AUTO_REFRESH_INTERVAL_MS = 5 * 60_000
 export const DEFAULT_ISSUES_PER_PAGE = 20
+
+function toWorkItemSessionSummary(item: WorkItemSummary): WorkItemSessionSummary {
+  return {
+    ident: item.ident,
+    title: item.title,
+    category: item.category,
+    typeLabel: item.typeLabel,
+    stateName: item.stateName,
+    ...(item.assigneeName === undefined ? {} : { assigneeName: item.assigneeName }),
+  }
+}
 
 export type WorkbenchPhase =
   | 'booting'
@@ -104,6 +117,7 @@ export interface WorkbenchSnapshot {
   readonly issueQuery: string
   readonly selectedWorkItemId: string | number | undefined
   readonly workItemSessions: Readonly<Record<string, readonly SessionId[]>>
+  readonly workItemSessionSummaries: Readonly<Record<string, WorkItemSessionSummary>>
   readonly workItemDetail: WorkItemDetailSnapshot | undefined
   readonly workItemDetailLoading: boolean
   readonly workItemDetailError: WorkbenchFailure | undefined
@@ -165,6 +179,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     issueQuery: '',
     selectedWorkItemId: undefined,
     workItemSessions: {},
+    workItemSessionSummaries: {},
     workItemDetail: undefined,
     workItemDetailLoading: false,
     workItemDetailError: undefined,
@@ -558,6 +573,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         workItemSessions: bindings.bindings.reduce<Record<string, SessionId[]>>((all, binding) => {
           const key = String(binding.workItemId)
           ;(all[key] ??= []).push(binding.sessionId as SessionId)
+          return all
+        }, {}),
+        workItemSessionSummaries: bindings.bindings.reduce<Record<string, WorkItemSessionSummary>>((all, binding) => {
+          if (binding.summary !== undefined) all[String(binding.workItemId)] = binding.summary
           return all
         }, {}),
         phase: 'workbench',
@@ -971,6 +990,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId: requestedSessionId,
       workspaceId: workspace.workspaceId,
       context,
+      ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
     })
     const sessionId = result.sessionId as SessionId
     patchState(previous => ({
@@ -979,6 +999,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         ...previous.workItemSessions,
         [String(workItemId)]: [...(previous.workItemSessions[String(workItemId)] ?? []), sessionId],
       },
+      ...(item === undefined ? {} : {
+        workItemSessionSummaries: {
+          ...previous.workItemSessionSummaries,
+          [String(workItemId)]: toWorkItemSessionSummary(item),
+        },
+      }),
     }))
     await bridge.refreshSessions()
     return sessionId
@@ -1044,6 +1070,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       workspaceId: sessionWorkspaceId,
       context,
+      ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
       activate: true,
     })
     pendingWorkItemComposerBindings.delete(sessionId)
@@ -1053,6 +1080,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         ...previous.workItemSessions,
         [String(workItemId)]: [...(previous.workItemSessions[String(workItemId)] ?? []), sessionId],
       },
+      ...(item === undefined ? {} : {
+        workItemSessionSummaries: {
+          ...previous.workItemSessionSummaries,
+          [String(workItemId)]: toWorkItemSessionSummary(item),
+        },
+      }),
     }))
     await bridge.refreshSessions()
   }

@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { cx } from './cx.ts'
 import type { NS } from './locales.ts'
-import type { WorkItemCategory, WorkItemSummary } from './types.ts'
+import type { WorkItemCategory, WorkItemSessionSummary, WorkItemSummary } from './types.ts'
 import {
   useWorkbenchSnapshot,
   type WorkbenchBridge,
@@ -38,9 +38,10 @@ export type GiteeSidebarProps =
   & PropsLocale<typeof NS>
   & InjectFace<WorkbenchSlotInjected>
 
-function WorkItemSessionRow({ session, workItem, workItemId, selected, running, store, bridge, t, useWorkspaces, useSessionAccess, renderFactorySlot }: {
+function WorkItemSessionRow({ session, workItem, savedSummary, workItemId, selected, running, store, bridge, t, useWorkspaces, useSessionAccess, renderFactorySlot }: {
   readonly session: SessionSummary
   readonly workItem: WorkItemSummary | undefined
+  readonly savedSummary: WorkItemSessionSummary | undefined
   readonly workItemId: string | undefined
   readonly selected: boolean
   readonly running: boolean
@@ -56,6 +57,12 @@ function WorkItemSessionRow({ session, workItem, workItemId, selected, running, 
   const archiveAllowed = useSessionAccess(session.id, archived ? 'workspace/unarchiveSession' : 'workspace/archiveSession')
   const pinAllowed = useSessionAccess(session.id, pinned ? 'workspace/unpinSession' : 'workspace/pinSession')
   const displayTitle = session.displayTitle ?? session.title ?? session.id
+  const ident = workItem?.ident ?? savedSummary?.ident ?? workItemId
+  const category = workItem?.category ?? savedSummary?.category
+  const typeLabel = workItem?.typeLabel ?? savedSummary?.typeLabel
+  const title = workItem?.title ?? savedSummary?.title
+  const stateName = workItem?.stateName ?? savedSummary?.stateName
+  const assigneeName = workItem?.assigneeName ?? savedSummary?.assigneeName
   return <li className={css.workItemRow}>
     <button type="button" className={cx(css.workItemCard, selected && css.workItemCardSelected)}
       aria-current={selected ? 'page' : undefined}
@@ -65,16 +72,14 @@ function WorkItemSessionRow({ session, workItem, workItemId, selected, running, 
         bridge.openSession(session.id)
       }}>
       <span className={css.workItemMain}>
-        {workItem !== undefined || workItemId !== undefined ? <span className={css.workItemTop}>
-          <span className={css.workItemIdent}>{workItem?.ident ?? workItemId}</span>
-          {workItem?.typeLabel ? <Tag tone={categoryTone(workItem.category)}>{workItem.typeLabel}</Tag> : null}
+        {ident !== undefined ? <span className={css.workItemTop}>
+          <span className={css.workItemIdent}>{ident} · {displayTitle}</span>
+          {typeLabel ? <Tag tone={categoryTone(category ?? 'other')}>{typeLabel}</Tag> : null}
         </span> : null}
-        <span className={css.workItemTitle}>{workItem?.title ?? displayTitle}</span>
+        <span className={css.workItemTitle}>{title ?? displayTitle}</span>
       </span>
       <span className={css.workItemFoot}>
-        <span>{workItem === undefined
-          ? t('workItemSession')
-          : workItem.assigneeName ? `${workItem.stateName} · ${workItem.assigneeName}` : workItem.stateName}</span>
+        <span>{stateName === undefined ? t('workItemSession') : assigneeName ? stateName + ' · ' + assigneeName : stateName}</span>
         {running ? <span className={css.workItemRunning} role="img" aria-label={t('sessionInProgress')} title={t('sessionInProgress')}>
           <StateDot state="ongoing" />
         </span> : null}
@@ -122,7 +127,12 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
       const session = sessions.byId[sessionId]
       if (session === undefined) return undefined
       const workItemId = workItemBySessionId.get(sessionId)
-      return { session, workItemId, workItem: workItemId === undefined ? undefined : workItemById.get(workItemId) }
+      return {
+        session,
+        workItemId,
+        workItem: workItemId === undefined ? undefined : workItemById.get(workItemId),
+        savedSummary: workItemId === undefined ? undefined : snap.workItemSessionSummaries[workItemId],
+      }
     })
       .filter((item): item is NonNullable<typeof item> => item !== undefined)
       .filter(item => item.workItemId !== undefined)
@@ -177,10 +187,10 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
         </>}
       </header>
       <ul className={css.workItemList} aria-label={t('workItemSessionsTitle')} data-sidebar-list-area="">
-        {filteredSessions.length === 0 ? <li className={css.mutedText}>{query.trim() ? t('searchSessionsEmpty') : t('workItemSessionsEmpty')}</li> : filteredSessions.map(({ session, workItemId, workItem }) => {
+        {filteredSessions.length === 0 ? <li className={css.mutedText}>{query.trim() ? t('searchSessionsEmpty') : t('workItemSessionsEmpty')}</li> : filteredSessions.map(({ session, workItemId, workItem, savedSummary }) => {
           const selected = (session.retainedBy?.mainView ?? 0) > 0
           const running = sessionStatuses.get(session.id)?.running === true
-          return <WorkItemSessionRow key={session.id} session={session} workItem={workItem} workItemId={workItemId}
+          return <WorkItemSessionRow key={session.id} session={session} workItem={workItem} savedSummary={savedSummary} workItemId={workItemId}
             selected={selected} running={running} store={store} bridge={bridge} t={t}
             useWorkspaces={useWorkspaces} useSessionAccess={useSessionAccess} renderFactorySlot={renderFactorySlot} />
         })}

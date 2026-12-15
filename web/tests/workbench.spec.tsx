@@ -370,9 +370,6 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
-      if (url === '/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22') {
-        return makeJsonResponse({ bindings: [] })
-      }
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         return makeJsonResponse({
@@ -471,7 +468,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByText('首版占位')).toBeNull()
   })
 
-  it('recovers recent project, hides unassociated DSH sessions, and stops 5-minute timer on dispose', async () => {
+  it('renders saved work-item summaries for associated sessions during recovery', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
     savePersistedState({
@@ -512,7 +509,20 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({
+        bindings: [{
+          workItemId: 45,
+          sessionId: 'sess-99',
+          summary: {
+            ident: 'REQ-45',
+            title: 'Saved work item title',
+            category: 'requirement',
+            typeLabel: '需求',
+            stateName: '进行中',
+            assigneeName: 'Alice',
+          },
+        }],
+      })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         issueLoadCalls += 1
         const isBugFilter = url.includes('category=bug')
@@ -589,22 +599,25 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByTitle('Acme Corp / Unified Platform')).toBeNull()
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
-    expect(screen.queryByText('Earlier API Debug')).toBeNull()
+    expect(screen.getByText('REQ-45 · Earlier API Debug')).toBeTruthy()
+    expect(screen.getByText('Saved work item title')).toBeTruthy()
+    expect(screen.getByText('进行中 · Alice')).toBeTruthy()
     expect(screen.queryByText('Idle session')).toBeNull()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
     const sessionCards = screen.getAllByRole('button').filter(button => button.className.includes('workItemCard'))
-    expect(sessionCards).toHaveLength(0)
+    expect(sessionCards).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
     const sessionSearch = screen.getByRole('searchbox', { name: '搜索会话' })
     fireEvent.change(sessionSearch, { target: { value: 'missing-session' } })
     expect(screen.getByText('没有匹配的会话。')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '关闭会话搜索' }))
-    expect(screen.queryByText('Earlier API Debug')).toBeNull()
+    expect(screen.getByText('REQ-45 · Earlier API Debug')).toBeTruthy()
 
     // Browsing work-item categories stays in the three main panels.
     expect(screen.queryByRole('tab', { name: '缺陷(12)' })).toBeNull()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(false)
-    expect(bridge.openSession).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Earlier API Debug/ }))
+    expect(bridge.openSession).toHaveBeenCalledWith('sess-99')
     expect(bridge.startSession).not.toHaveBeenCalled()
 
     // Advancing 5 minutes triggers auto-refresh once.

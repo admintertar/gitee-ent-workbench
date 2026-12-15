@@ -66,6 +66,9 @@ export interface WorkItemSummary {
   readonly raw: Record<string, unknown>
 }
 
+/** Work-item fields retained on a session binding for immediate sidebar rendering. */
+export type WorkItemSessionSummary = Pick<WorkItemSummary, 'ident' | 'title' | 'category' | 'typeLabel' | 'stateName' | 'assigneeName'>
+
 export interface WorkItemFilterOption {
   readonly id: string
   readonly name: string
