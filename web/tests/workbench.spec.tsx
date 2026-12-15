@@ -55,6 +55,7 @@ function makeBridge(overrides: Partial<WorkbenchBridge> = {}): WorkbenchBridge {
       workspaceId: 'ws-1' as WorkspaceId,
       path,
     })),
+    refreshSessions: vi.fn(async () => {}),
     startSession: vi.fn(),
     openSession: vi.fn(),
     selectPanel: vi.fn(),
@@ -114,6 +115,7 @@ function HarnessFrame({
     usePanelInfo: ((selector: (info: { activePanelId: null }) => unknown) => selector({ activePanelId: null })) as never,
     useDocumentPortal: (() => InlinePortal) as never,
     useDocumentViewport: (() => ({ width: 1440, height: 900 })) as never,
+    useSessionStatus: ((selector: (statuses: ReadonlyMap<string, { running: boolean }>) => unknown) => selector(new Map())) as never,
   }
 
   useEffect(() => {
@@ -370,6 +372,10 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
+      if (url === '/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22') {
+        return makeJsonResponse({ bindings: [] })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         return makeJsonResponse({
           issues: [
@@ -507,6 +513,7 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         issueLoadCalls += 1
         const isBugFilter = url.includes('category=bug')
@@ -601,10 +608,10 @@ describe('gitee-ent-workbench-web', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(true)
     expect(screen.queryByRole('heading', { name: 'Build workbench shell' })).toBeNull()
 
-    // Selecting a bug opens its detail in the rightbar without launching a DSH session.
+    // Selecting a bug opens its detail and requests its bound DSH session.
     const rightbar = screen.getByRole('complementary', { name: '测试结果与缺陷追踪' })
     expect(within(rightbar).queryByRole('button', { name: '在本地 DSH 会话中处理此工作项' })).toBeNull()
-    expect(bridge.startSession).toHaveBeenCalledTimes(1)
+    expect(bridge.startSession).not.toHaveBeenCalled()
 
     // Advancing 5 minutes triggers auto-refresh once.
     await act(async () => {
@@ -698,6 +705,7 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         return makeJsonResponse({ issues: [], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:00:00.000Z', cached: false })
       }
@@ -776,7 +784,7 @@ describe('gitee-ent-workbench-web', () => {
     }) as { PANEL_ID: string; inject: string[]; apply: (ctx: unknown) => void }
 
     expect(mod.PANEL_ID).toBe('gitee-workbench')
-    expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace'])
+    expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus'])
 
     const injectedSlots: string[] = []
     const registerSpecs: Array<{
@@ -838,6 +846,7 @@ describe('gitee-ent-workbench-web', () => {
           cached: false,
         })
       }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         return makeJsonResponse({ issues: [], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:00:00.000Z', cached: false })
       }
@@ -853,6 +862,7 @@ describe('gitee-ent-workbench-web', () => {
       }),
       locale: { register: vi.fn(), bind: () => ((k: string) => k), subscribe: vi.fn(() => () => {}) },
       workspaces: { create: vi.fn(async ({ path }: { path: string }) => ({ workspaceId: 'ws-1' as WorkspaceId, path })) },
+      sessions: { refresh: vi.fn(async () => {}) },
       uiWorkspace: { startSession: vi.fn(), openSession: vi.fn() },
       layout: { selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(), toggleSidebar: vi.fn() },
       slots: {
@@ -1055,6 +1065,7 @@ describe('gitee-ent-workbench-web', () => {
       calls.push(url)
       if (url === '/gitee-ent-workbench/api/status') return makeJsonResponse({ connected: true, user: { id: 7, login: 'rose', name: '/:rose', avatarUrl: 'https://gitee.com/assets/rose.png' }, oauthExpiresAt: '2026-12-11T07:30:00.000Z', mcpTokenConfigured })
       if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({ program: { id: 22, name: 'Unified Platform' }, repositories: [], overview: { issues_count: 1, features_count: 0, tasks_count: 1, bugs_count: 0 }, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) return makeJsonResponse({ issues: [{ id: 501, ident: 'TASK-501', title: 'Menu action item', issue_type: { category: 'task' } }], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs?')) return makeJsonResponse({ programs: [{ id: 22, name: 'Unified Platform' }] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises?')) return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })

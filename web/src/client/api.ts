@@ -105,6 +105,16 @@ export interface WorkbenchApiClient {
     programId: number,
     options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other' },
   ): Promise<IssuePageSnapshot>
+  getOrCreateWorkItemSession(input: {
+    enterpriseId: number
+    programId: number
+    workItemId: number | string
+    workspaceId: string
+    context: string
+  }): Promise<{ sessionId: string; existing: boolean }>
+  listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
+    bindings: Array<{ workItemId: number | string; sessionId: string }>
+  }>
   listEnterpriseIssues(enterpriseId: number, options?: EnterpriseIssueQuery): Promise<{ issues: unknown; cached: boolean }>
   listIssueTypes(enterpriseId: number, options?: IssueTypeQuery): Promise<{ types: unknown; cached: boolean }>
   listIssueTypeStates(enterpriseId: number, issueTypeId: number, options?: PageQuery): Promise<{ states: unknown; cached: boolean }>
@@ -230,6 +240,13 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       )
       return normalizeIssuePage(data)
     },
+    getOrCreateWorkItemSession: input => requestJson('/work-item-session', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+    listWorkItemSessions: (enterpriseId, programId) => requestJson(
+      `/enterprises/${enterpriseId}/work-item-sessions?${queryString({ program_id: programId })}`,
+    ),
     listEnterpriseIssues: (enterpriseId, options = {}) => requestJson(
       `/enterprises/issues?${queryString({ enterprise_id: enterpriseId, ...options })}`,
     ),

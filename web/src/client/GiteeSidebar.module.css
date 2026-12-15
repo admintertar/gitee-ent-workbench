@@ -182,3 +182,13 @@
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
+
+.workItemRunning {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 16px;
+  margin-right: 2px;
+}

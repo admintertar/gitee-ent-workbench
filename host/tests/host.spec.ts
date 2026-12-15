@@ -22,6 +22,7 @@ interface HostFixture {
   readonly origin: string
   readonly requests: RequestRecord[]
   readonly managerEntries: Map<string, Record<string, unknown>>
+  readonly promptContexts: Map<string, { readonly text: (context: { readonly agent?: { readonly session: { readonly id: string } } }) => string }>
   readonly access: { owner: boolean }
   readonly credentials: CredentialFixture
   readonly upstream: {
@@ -73,6 +74,7 @@ async function boot(
   const context = new Context()
   const requests: RequestRecord[] = []
   const managerEntries = new Map<string, Record<string, unknown>>()
+  const promptContexts = new Map<string, { readonly text: (context: { readonly agent?: { readonly session: { readonly id: string } } }) => string }>()
   const access = { owner: true }
   const upstream = {
     oauthStatus: undefined as number | undefined,
@@ -90,6 +92,28 @@ async function boot(
       return () => { managerEntries.delete(name) }
     },
   } as Context['mcpManager'])
+  const bindings = new Map<string, unknown>()
+  context.provide('storageDomain', {
+    open: async () => ({
+      table: () => ({
+        get: (key: string) => bindings.get(key),
+        keys: () => bindings.keys(),
+        put: async (key: string, value: unknown) => { bindings.set(key, value) },
+        delete: async (key: string) => { bindings.delete(key) },
+      }),
+      close: async () => {},
+    }),
+  } as never)
+  context.provide('sessionController', {
+    create: async () => ({ sessionId: 'session-test' }),
+  } as never)
+  context.provide('systemPrompt', {
+    getContextOrder: () => 100,
+    context: (entry: { name: string; text: (context: { readonly agent?: { readonly session: { readonly id: string } } }) => string }) => {
+      promptContexts.set(entry.name, entry)
+      return () => { promptContexts.delete(entry.name) }
+    },
+  } as never)
 
   await context.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
   const peer = {
@@ -215,7 +239,7 @@ async function boot(
   }))
 
   await context.plugin(Host, hostConfig).await()
-  return { context, origin: context.webServer.getOrigin(), requests, managerEntries, access, credentials, upstream }
+  return { context, origin: context.webServer.getOrigin(), requests, managerEntries, promptContexts, access, credentials, upstream }
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<{ readonly response: Response; readonly value: T }> {
@@ -252,6 +276,38 @@ async function authorize(fixture: HostFixture): Promise<string> {
 }
 
 describe('Gitee Enterprise workbench Host', () => {
+  it('persists work-item context with its session and lists project bindings', async () => {
+    const fixture = await boot()
+    try {
+      const created = await requestJson<{ sessionId: string; existing: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/work-item-session`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            enterpriseId: 11,
+            programId: 22,
+            workItemId: 44,
+            workspaceId: 'workspace-test',
+            context: 'Gitee work item REQ-44: support OAuth login',
+          }),
+        },
+      )
+      expect(created.response.status).toBe(200)
+      expect(created.value.sessionId).toBe('session-test')
+
+      const listed = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string }> }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`,
+      )
+      expect(listed.response.status).toBe(200)
+      expect(listed.value.bindings).toEqual([{ workItemId: 44, sessionId: 'session-test' }])
+      const promptContext = fixture.promptContexts.get('gitee-ent-workbench:work-item')
+      expect(promptContext?.text({ agent: { session: { id: 'session-test' } } })).toContain('support OAuth login')
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('registers the MCP Server with a credential template and owns its routes for the plugin lifetime', async () => {
     const fixture = await boot()
     const entry = fixture.managerEntries.get('gitee-ent-workbench')

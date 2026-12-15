@@ -8,6 +8,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type {} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createWorkbenchApi } from './api.ts'
 import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
 import {
@@ -45,12 +47,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Client services required before mounting the Gitee workbench in native DSH surfaces. */
-export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace']
+export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus']
 
 function createBridge(ctx: Context): WorkbenchBridge {
   return {
     api: createWorkbenchApi(),
     createWorkspace: input => ctx.workspaces.create(input),
+    refreshSessions: () => ctx.sessions.refresh(),
     startSession: (workspaceId, options) => { ctx.uiWorkspace.startSession(workspaceId, options) },
     openSession: (sessionId) => { ctx.uiWorkspace.openSession(sessionId) },
     selectPanel: (panelId) => { ctx.layout.selectPanel(panelId) },

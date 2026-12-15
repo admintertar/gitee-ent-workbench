@@ -4,6 +4,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { StartSessionOptions } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { buildWorkItemPrompt } from './normalize.ts'
 import { toWorkbenchFailure, type WorkbenchApiClient } from './api.ts'
 import {
   loadPersistedState,
@@ -48,8 +49,9 @@ export type WorkItemFilter = 'all' | WorkItemCategory
 export interface WorkbenchBridge {
   readonly api: WorkbenchApiClient
   readonly createWorkspace: (input: { path: string }) => Promise<{ readonly workspaceId: WorkspaceId; readonly path: string }>
-  readonly startSession: (workspaceId: WorkspaceId, options?: StartSessionOptions) => void
+  readonly refreshSessions: () => Promise<void>
   readonly openSession: (sessionId: SessionId) => void
+  readonly startSession: (workspaceId: WorkspaceId, options?: StartSessionOptions) => void
   readonly selectPanel: (panelId: MainPanelId | null) => void
   readonly openRightbar: (track: boolean, fullscreen: boolean) => void
   readonly closeRightbar: () => void
@@ -88,6 +90,7 @@ export interface WorkbenchSnapshot {
   readonly categoryFilter: WorkItemFilter
   readonly issueQuery: string
   readonly selectedWorkItemId: string | number | undefined
+  readonly workItemSessions: Readonly<Record<string, SessionId>>
   readonly busyAction: string | null
   readonly error: WorkbenchFailure | undefined
   readonly recoveryError: WorkbenchFailure | undefined
@@ -142,6 +145,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     categoryFilter: 'all',
     issueQuery: '',
     selectedWorkItemId: undefined,
+    workItemSessions: {},
     busyAction: null,
     error: undefined,
     recoveryError: undefined,
@@ -390,6 +394,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         }),
       ])
       if (disposed || issueRevision !== issueQueryRevision) return
+      const bindings = await bridge.api.listWorkItemSessions(enterprise.id, program.id)
+      if (disposed || issueRevision !== issueQueryRevision) return
 
       const normalizedEnterprise: EnterpriseSummary = { id: enterprise.id, name: enterprise.name }
       const resolvedProgram = proj.program
@@ -459,12 +465,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         }],
         issuesPageNumber: page,
         selectedWorkItemId,
+        workItemSessions: Object.fromEntries(bindings.bindings.map(binding => [String(binding.workItemId), binding.sessionId as SessionId])),
         phase: 'workbench',
         busyAction: null,
       })
 
       if (options.initWorkspace && workspace !== undefined) {
-        void ensureWorkspaceSession(activeBinding, true, workspace)
+        void ensureWorkspaceSession(activeBinding, false, workspace)
       }
     } catch (err) {
       if (disposed) return
@@ -828,6 +835,48 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     bridge.openRightbar(true, false)
   }
 
+  const openWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
+    const active = state.activeProject
+    if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
+    const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
+    const binding = {
+      ...active.binding,
+      localRootPath: workspace.path || active.binding.localRootPath,
+      workspaceId: workspace.workspaceId,
+      updatedAt: new Date().toISOString(),
+    }
+    updatePersisted(previous => upsertBinding(previous, binding))
+    patchState(previous => previous.activeProject === undefined ? previous : {
+      ...previous,
+      activeProject: { ...previous.activeProject, binding },
+    })
+    const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
+    const context = item === undefined ? '' : buildWorkItemPrompt({
+      enterpriseName: active.enterprise.name,
+      programName: active.program.name,
+      localRootPath: binding.localRootPath,
+      repositories: state.projectData?.repositories ?? [],
+      item,
+    })
+    const result = await bridge.api.getOrCreateWorkItemSession({
+      enterpriseId: active.enterprise.id,
+      programId: active.program.id,
+      workItemId,
+      workspaceId: workspace.workspaceId,
+      context,
+    })
+    const sessionId = result.sessionId as SessionId
+    patchState(previous => ({
+      ...previous,
+      workItemSessions: { ...previous.workItemSessions, [String(workItemId)]: sessionId },
+    }))
+    await bridge.refreshSessions()
+    bridge.openSession(sessionId)
+    bridge.selectPanel(null)
+    bridge.openRightbar(true, false)
+    return sessionId
+  }
+
   const goToDirectoryRebind = (): void => {
     if (state.activeProject !== undefined) {
       patchState({
@@ -898,6 +947,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     searchIssues,
     loadMoreIssues,
     openExistingSession,
+    openWorkItemSession,
     goToDirectoryRebind,
     goToPrograms,
     goToEnterprises,

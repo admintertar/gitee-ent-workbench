@@ -4,6 +4,7 @@ import {
   IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
   Input,
+  StateDot,
   SegmentedTabs,
   Tag,
   Tooltip,
@@ -47,7 +48,7 @@ function categoryTone(category: WorkItemCategory): TagTone {
   }
 }
 
-export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSidebarProps) {
+export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSessionStatus }: GiteeSidebarProps) {
   const snap = useWorkbenchSnapshot(store)
   const active = snap.phase === 'workbench' ? snap.activeProject : undefined
   const issueListRef = useRef<HTMLUListElement>(null)
@@ -75,6 +76,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
     () => filteredIssues.find(item => item.id === snap.selectedWorkItemId)?.id,
     [filteredIssues, snap.selectedWorkItemId],
   )
+  const sessionStatuses = useSessionStatus(statuses => statuses)
 
   useEffect(() => {
     if (!active || snap.phase !== 'workbench') return
@@ -197,6 +199,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
         ) : (
           filteredIssues.map((item) => {
             const selected = selectedId === item.id
+            const sessionId = snap.workItemSessions[String(item.id)]
             return (
               <li
                 key={item.id}
@@ -208,6 +211,14 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
                   store.setSelectedWorkItemId(item.id)
                   bridge.selectPanel(null)
                   bridge.openRightbar(true, false)
+                  void store.openWorkItemSession(item.id).catch((error: unknown) => {
+                    store.setError({
+                      status: 0,
+                      code: 'work-item-session-failed',
+                      message: error instanceof Error ? error.message : '打开工作项会话失败。',
+                      kind: 'network',
+                    })
+                  })
                 }}
                 onKeyDown={event => {
                   if (event.key !== 'Enter' && event.key !== ' ') return
@@ -215,6 +226,14 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
                   store.setSelectedWorkItemId(item.id)
                   bridge.selectPanel(null)
                   bridge.openRightbar(true, false)
+                  void store.openWorkItemSession(item.id).catch((error: unknown) => {
+                    store.setError({
+                      status: 0,
+                      code: 'work-item-session-failed',
+                      message: error instanceof Error ? error.message : '打开工作项会话失败。',
+                      kind: 'network',
+                    })
+                  })
                 }}
               >
                 <div className={css.workItemSelect}>
@@ -226,6 +245,11 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t }: GiteeSid
                 </div>
                 <div className={css.workItemFoot}>
                   <span>{item.assigneeName ? `${item.stateName} · ${item.assigneeName}` : item.stateName}</span>
+                  {sessionId !== undefined && sessionStatuses.get(sessionId)?.running
+                    ? <span className={css.workItemRunning} role="img" aria-label="会话进行中" title="会话进行中">
+                        <StateDot state="ongoing" />
+                      </span>
+                    : null}
                 </div>
               </li>
             )
