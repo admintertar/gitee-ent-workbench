@@ -328,6 +328,53 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
+  it('moves a reused blank session draft to the newly selected work item', async () => {
+    const fixture = await boot()
+    try {
+      const endpoint = `${fixture.origin}/gitee-ent-workbench/api/work-item-session`
+      const listUrl = `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`
+      const prepare = (workItemId: number, context: string) => requestJson(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          enterpriseId: 11,
+          programId: 22,
+          workItemId,
+          sessionId: 'gitee-workitem-reused-draft',
+          workspaceId: 'workspace-test',
+          context,
+          activate: false,
+        }),
+      })
+
+      await prepare(45, 'context for work item 45')
+      await prepare(46, 'context for work item 46')
+      expect(fixture.promptContexts.get('gitee-ent-workbench:work-item')?.text({
+        agent: { session: { id: 'gitee-workitem-reused-draft' } },
+      })).toContain('context for work item 46')
+
+      const hidden = await requestJson<{ bindings: unknown[] }>(listUrl)
+      expect(hidden.value.bindings).toEqual([])
+      await requestJson(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          enterpriseId: 11,
+          programId: 22,
+          workItemId: 46,
+          sessionId: 'gitee-workitem-reused-draft',
+          workspaceId: 'workspace-test',
+          context: 'context for work item 46',
+          activate: true,
+        }),
+      })
+      const active = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string }> }>(listUrl)
+      expect(active.value.bindings).toEqual([{ workItemId: 46, sessionId: 'gitee-workitem-reused-draft' }])
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('persists work-item context with its session and lists project bindings', async () => {
     const fixture = await boot()
     try {

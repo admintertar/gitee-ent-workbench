@@ -54,6 +54,7 @@ function makeBridge(overrides: Partial<WorkbenchBridge> = {}): WorkbenchBridge {
       workspaceId: 'ws-1' as WorkspaceId,
       path,
     })),
+    connectWorkspace: vi.fn(async () => 'session-new' as SessionId),
     refreshSessions: vi.fn(async () => {}),
     startSession: vi.fn(),
     openSession: vi.fn(),

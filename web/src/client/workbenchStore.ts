@@ -54,11 +54,16 @@ export type WorkItemFilter = 'all' | WorkItemCategory
 export interface WorkbenchBridge {
   readonly api: WorkbenchApiClient
   readonly createWorkspace: (input: { path: string }) => Promise<{ readonly workspaceId: WorkspaceId; readonly path: string }>
+  readonly connectWorkspace: (workspaceId: WorkspaceId) => Promise<SessionId>
   readonly createSession?: (workspaceId: WorkspaceId, sessionId: SessionId) => Promise<SessionId>
   readonly retainSession?: (sessionId: SessionId) => import('@deepseek-ai/dsh-api-session-controller/client').SessionReference
   readonly sendSessionMessage: (sessionId: SessionId, text: string) => Promise<void>
   readonly refreshSessions: () => Promise<void>
   readonly openSession: (sessionId: SessionId) => void
+  readonly archiveSession: (sessionId: SessionId) => Promise<void>
+  readonly unarchiveSession: (sessionId: SessionId) => Promise<void>
+  readonly pinSession: (sessionId: SessionId) => Promise<void>
+  readonly unpinSession: (sessionId: SessionId) => Promise<void>
   readonly startSession: (workspaceId: WorkspaceId, options?: StartSessionOptions) => void
   readonly selectPanel: (panelId: MainPanelId | null) => void
   readonly openRightbar: (track: boolean, fullscreen: boolean) => void
@@ -982,7 +987,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   const createWorkItemComposerSession = async (workItemId: number | string): Promise<SessionId> => {
     const active = state.activeProject
     if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
-    if (bridge.createSession === undefined) throw new Error('当前 DSH 不支持在工作项详情中创建会话。')
     const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
     const binding = {
       ...active.binding,
@@ -995,8 +999,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       ...previous,
       activeProject: { ...previous.activeProject, binding },
     })
-    const sessionId = `gitee-workitem-${crypto.randomUUID()}` as SessionId
-    await bridge.createSession(workspace.workspaceId, sessionId)
+    const sessionId = await bridge.connectWorkspace(workspace.workspaceId)
     const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
     const context = item === undefined ? '' : buildWorkItemPrompt({
       enterpriseName: active.enterprise.name,

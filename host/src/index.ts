@@ -730,16 +730,19 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const requestedSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
           const activate = body?.activate !== false
           const key = workItemSessionKey(enterpriseId, programId, workItemId, requestedSessionId)
+          const queueKey = requestedSessionId
+            ? `session:${enterpriseId}:${programId}:${requestedSessionId}`
+            : key
           const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : ''
           if (!workspaceId) {
             sendError(response, 400, 'workspace-required', '创建工作项会话需要有效的 DSH Workspace。')
             return
           }
-          const previous = workItemSessionQueues.get(key) ?? Promise.resolve()
+          const previous = workItemSessionQueues.get(queueKey) ?? Promise.resolve()
           let release!: () => void
           const queued = new Promise<void>((resolve) => { release = resolve })
           const chain = previous.then(() => queued)
-          workItemSessionQueues.set(key, chain)
+          workItemSessionQueues.set(queueKey, chain)
           await previous
           try {
             const existing = sessionBindings.table('bindings').get(key)
@@ -754,6 +757,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               }
               sendJson(response, 200, { sessionId: existing.sessionId, existing: true })
               return
+            }
+            if (!activate && requestedSessionId) {
+              for (const existingKey of sessionBindings.table('bindings').keys()) {
+                const record = sessionBindings.table('bindings').get(existingKey)
+                if (record === undefined) continue
+                if (record.sessionId === requestedSessionId && record.active === false) {
+                  await sessionBindings.table('bindings').delete(existingKey)
+                }
+              }
             }
           const sessionController = (ctx as Context & {
             sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
@@ -780,7 +792,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             throw error
           } finally {
             release()
-            if (workItemSessionQueues.get(key) === chain) workItemSessionQueues.delete(key)
+            if (workItemSessionQueues.get(queueKey) === chain) workItemSessionQueues.delete(queueKey)
           }
         }
 

@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createWorkbenchApi } from './api.ts'
 import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
@@ -70,6 +71,7 @@ function createBridge(ctx: Context): WorkbenchBridge {
   return {
     api: createWorkbenchApi(),
     createWorkspace: input => ctx.workspaces.create(input),
+    connectWorkspace: workspaceId => ctx.uiWorkspace.connectWorkspace(workspaceId),
     createSession: (workspaceId, sessionId) => ctx.sessions.create({ workspaceId, sessionId }),
     retainSession: sessionId => ctx.sessions.retain(sessionId, { source: 'giteeWorkbench', facets: { conversation: true } }),
     sendSessionMessage: async (sessionId, text) => {
@@ -82,6 +84,10 @@ function createBridge(ctx: Context): WorkbenchBridge {
     refreshSessions: () => ctx.sessions.refresh(),
     startSession: (workspaceId, options) => { ctx.uiWorkspace.startSession(workspaceId, options) },
     openSession: (sessionId) => { ctx.uiWorkspace.openSession(sessionId) },
+    archiveSession: sessionId => ctx.uiWorkspace.archiveSession(sessionId),
+    unarchiveSession: sessionId => ctx.uiWorkspace.unarchiveSession(sessionId),
+    pinSession: sessionId => ctx.uiWorkspace.pinSession(sessionId),
+    unpinSession: sessionId => ctx.uiWorkspace.unpinSession(sessionId),
     selectPanel: (panelId) => { ctx.layout.selectPanel(panelId) },
     openRightbar: (track, fullscreen) => { ctx.layout.openRightbar(track, fullscreen) },
     closeRightbar: () => { ctx.layout.closeRightbar() },

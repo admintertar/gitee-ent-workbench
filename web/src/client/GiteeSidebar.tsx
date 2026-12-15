@@ -1,7 +1,8 @@
 /** Work-item session browser occupying DSH's native Workspace browsing region. */
 import { useMemo, useState } from 'react'
-import { IconCloseOutlineRegular, IconSearchOutlineRegular, StateDot, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { IconArchiveOutlineRegular, IconCloseOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconSearchOutlineRegular, IconUnarchiveOutlineRegular, StateDot, Tag, Tooltip, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -33,10 +34,75 @@ function categoryTone(category: WorkItemCategory): TagTone {
 
 export type GiteeSidebarProps =
   & PropsRuntime<'sidebar.workspaces'>
+  & PropsRenderFactories
   & PropsLocale<typeof NS>
   & InjectFace<WorkbenchSlotInjected>
 
-export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSessions, useSessionStatus }: GiteeSidebarProps) {
+function WorkItemSessionRow({ session, workItem, workItemId, selected, running, store, bridge, t, useWorkspaces, useSessionAccess, renderFactorySlot }: {
+  readonly session: SessionSummary
+  readonly workItem: WorkItemSummary | undefined
+  readonly workItemId: string | undefined
+  readonly selected: boolean
+  readonly running: boolean
+  readonly store: WorkbenchStore
+  readonly bridge: WorkbenchBridge
+  readonly t: GiteeSidebarProps['t']
+  readonly useWorkspaces: GiteeSidebarProps['useWorkspaces']
+  readonly useSessionAccess: GiteeSidebarProps['useSessionAccess']
+  readonly renderFactorySlot: GiteeSidebarProps['renderFactorySlot']
+}) {
+  const archived = useWorkspaces(state => state.archivedSessionIds.includes(session.id))
+  const pinned = useWorkspaces(state => state.pinnedSessionIds.includes(session.id))
+  const archiveAllowed = useSessionAccess(session.id, archived ? 'workspace/unarchiveSession' : 'workspace/archiveSession')
+  const pinAllowed = useSessionAccess(session.id, pinned ? 'workspace/unpinSession' : 'workspace/pinSession')
+  const displayTitle = session.displayTitle ?? session.title ?? session.id
+  return <li className={css.workItemRow}>
+    <button type="button" className={cx(css.workItemCard, selected && css.workItemCardSelected)}
+      aria-current={selected ? 'page' : undefined}
+      onClick={() => {
+        if (workItem !== undefined) store.setSelectedWorkItemId(workItem.id)
+        bridge.selectPanel(null)
+        bridge.openSession(session.id)
+      }}>
+      <span className={css.workItemMain}>
+        {workItem !== undefined || workItemId !== undefined ? <span className={css.workItemTop}>
+          <span className={css.workItemIdent}>{workItem?.ident ?? workItemId}</span>
+          {workItem?.typeLabel ? <Tag tone={categoryTone(workItem.category)}>{workItem.typeLabel}</Tag> : null}
+        </span> : null}
+        <span className={css.workItemTitle}>{workItem?.title ?? displayTitle}</span>
+      </span>
+      <span className={css.workItemFoot}>
+        <span>{workItem === undefined
+          ? t('workItemSession')
+          : workItem.assigneeName ? `${workItem.stateName} · ${workItem.assigneeName}` : workItem.stateName}</span>
+        {running ? <span className={css.workItemRunning} role="img" aria-label={t('sessionInProgress')} title={t('sessionInProgress')}>
+          <StateDot state="ongoing" />
+        </span> : null}
+      </span>
+    </button>
+    <span className={css.rowActions} onClick={event => { event.stopPropagation() }}>
+      {typeof renderFactorySlot === 'function' ? renderFactorySlot('contextMenu.button', {
+        target: { kind: 'session', value: { sessionId: session.id, displayTitle } },
+        label: t('workItemSessionActions', { name: displayTitle }),
+        size: 'row',
+      }) : null}
+      {archiveAllowed ? <Tooltip label={t(archived ? 'workItemUnarchive' : 'workItemArchive')} side="bottom" align="end" delayMs={500} portal>
+        <button type="button" className={css.iconButton} aria-label={t(archived ? 'workItemUnarchive' : 'workItemArchive')}
+          onClick={() => { void (archived ? bridge.unarchiveSession(session.id) : bridge.archiveSession(session.id)).catch(() => undefined) }}>
+          {archived ? <IconUnarchiveOutlineRegular size={14} /> : <IconArchiveOutlineRegular size={14} />}
+        </button>
+      </Tooltip> : null}
+      {pinAllowed && !archived ? <Tooltip label={t(pinned ? 'workItemUnpin' : 'workItemPin')} side="bottom" align="end" delayMs={500} portal>
+        <button type="button" className={cx(css.iconButton, pinned && css.pinnedAction)} aria-label={t(pinned ? 'workItemUnpin' : 'workItemPin')}
+          onClick={() => { void (pinned ? bridge.unpinSession(session.id) : bridge.pinSession(session.id)).catch(() => undefined) }}>
+          {pinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}
+        </button>
+      </Tooltip> : null}
+    </span>
+  </li>
+}
+
+export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSessions, useSessionStatus, useWorkspaces, useSessionAccess, renderFactorySlot }: GiteeSidebarProps) {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const snap = useWorkbenchSnapshot(store)
@@ -113,31 +179,9 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
         {filteredSessions.length === 0 ? <li className={css.mutedText}>{query.trim() ? t('searchSessionsEmpty') : t('workItemSessionsEmpty')}</li> : filteredSessions.map(({ session, workItemId, workItem }) => {
           const selected = (session.retainedBy?.mainView ?? 0) > 0
           const running = sessionStatuses.get(session.id)?.running === true
-          return <li key={session.id}>
-            <button type="button" className={cx(css.workItemCard, selected && css.workItemCardSelected)}
-              aria-current={selected ? 'page' : undefined}
-              onClick={() => {
-                if (workItem !== undefined) store.setSelectedWorkItemId(workItem.id)
-                bridge.selectPanel(null)
-                bridge.openSession(session.id)
-              }}>
-              <span className={css.workItemMain}>
-                {workItem !== undefined || workItemId !== undefined ? <span className={css.workItemTop}>
-                  <span className={css.workItemIdent}>{workItem?.ident ?? workItemId}</span>
-                  {workItem?.typeLabel ? <Tag tone={categoryTone(workItem.category)}>{workItem.typeLabel}</Tag> : null}
-                </span> : null}
-                <span className={css.workItemTitle}>{workItem?.title ?? session.displayTitle ?? session.title ?? session.id}</span>
-              </span>
-              <span className={css.workItemFoot}>
-                <span>{workItem === undefined
-                  ? t('workItemSession')
-                  : workItem.assigneeName ? `${workItem.stateName} · ${workItem.assigneeName}` : workItem.stateName}</span>
-                {running ? <span className={css.workItemRunning} role="img" aria-label={t('sessionInProgress')} title={t('sessionInProgress')}>
-                  <StateDot state="ongoing" />
-                </span> : null}
-              </span>
-            </button>
-          </li>
+          return <WorkItemSessionRow key={session.id} session={session} workItem={workItem} workItemId={workItemId}
+            selected={selected} running={running} store={store} bridge={bridge} t={t}
+            useWorkspaces={useWorkspaces} useSessionAccess={useSessionAccess} renderFactorySlot={renderFactorySlot} />
         })}
       </ul>
     </section>
