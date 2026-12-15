@@ -230,7 +230,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(sidebarCss).toContain('data-gitee-workbench-sidebar')
   })
 
-  it('orders linked sessions with pinned sessions first and archived sessions last', async () => {
+  it('orders pinned work-item sessions first and applies archived filters', async () => {
     savePersistedState({
       oauthClientId: 'client-id',
       recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
@@ -275,9 +275,14 @@ describe('gitee-ent-workbench-web', () => {
     expect(cards.map(card => card.textContent)).toEqual([
       expect.stringContaining('Pinned'),
       expect.stringContaining('Ordinary'),
-      expect.stringContaining('Archived'),
     ])
-    expect(cards[2]?.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '全部对话（显示已归档）' }))
+    expect(await screen.findByText(/TASK-3 · session-archived/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '仅显示已归档' }))
+    expect(await screen.findByText(/TASK-3 · session-archived/)).toBeTruthy()
+    expect(screen.queryByText(/TASK-1 · session-ordinary/)).toBeNull()
   })
 
   it('classifies expired OAuth and invalid MCP credentials for the matching setup flow', async () => {

@@ -1,6 +1,6 @@
 /** Work-item session browser occupying DSH's native Workspace browsing region. */
 import { useMemo, useState } from 'react'
-import { IconArchiveOutlineRegular, IconCloseOutlineRegular, IconMailUnreadOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconSearchOutlineRegular, IconUnarchiveOutlineRegular, StateDot, Tag, Tooltip, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular, IconMailUnreadOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular, IconUnarchiveOutlineRegular, Menu, StateDot, Tag, Tooltip, type MenuEntry, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -115,6 +115,9 @@ function WorkItemSessionRow({ session, workItem, savedSummary, workItemId, selec
 export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSessions, useSessionStatus, useWorkspaces, useSessionAccess, renderFactorySlot }: GiteeSidebarProps) {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
+  const [archivedFilter, setArchivedFilter] = useState<'hide' | 'show' | 'only'>('hide')
+  const [orderByUpdated, setOrderByUpdated] = useState(false)
   const snap = useWorkbenchSnapshot(store)
   const active = snap.phase === 'workbench' ? snap.activeProject : undefined
   const sessions = useSessions(list => list)
@@ -147,24 +150,24 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
     })
       .filter((item): item is NonNullable<typeof item> => item !== undefined)
       .filter(item => item.workItemId !== undefined)
+      .filter(item => archivedFilter === 'show' || (archivedFilter === 'only' ? rowState.archived.has(item.session.id) : !rowState.archived.has(item.session.id)))
       .sort((left, right) => {
         const leftArchived = rowState.archived.has(left.session.id)
         const rightArchived = rowState.archived.has(right.session.id)
-        if (leftArchived !== rightArchived) return Number(leftArchived) - Number(rightArchived)
-        if (!leftArchived) {
-          const leftPinOrder = rowState.pinnedOrder.get(left.session.id)
-          const rightPinOrder = rowState.pinnedOrder.get(right.session.id)
-          const leftPinned = leftPinOrder !== undefined
-          const rightPinned = rightPinOrder !== undefined
-          if (leftPinned !== rightPinned) return Number(rightPinned) - Number(leftPinned)
-          if (leftPinOrder !== undefined && rightPinOrder !== undefined && leftPinOrder !== rightPinOrder) {
-            return leftPinOrder - rightPinOrder
-          }
+        if (leftArchived !== rightArchived && archivedFilter === 'show') return Number(leftArchived) - Number(rightArchived)
+        const leftPinOrder = leftArchived ? undefined : rowState.pinnedOrder.get(left.session.id)
+        const rightPinOrder = rightArchived ? undefined : rowState.pinnedOrder.get(right.session.id)
+        const leftPinned = leftPinOrder !== undefined
+        const rightPinned = rightPinOrder !== undefined
+        if (leftPinned !== rightPinned) return Number(rightPinned) - Number(leftPinned)
+        if (leftPinOrder !== undefined && rightPinOrder !== undefined && leftPinOrder !== rightPinOrder) {
+          return leftPinOrder - rightPinOrder
         }
+        if (orderByUpdated && left.session.updatedAt !== right.session.updatedAt) return right.session.updatedAt - left.session.updatedAt
         return Number(sessionStatuses.get(right.session.id)?.running === true)
           - Number(sessionStatuses.get(left.session.id)?.running === true)
       })
-  }, [sessions.byId, sessions.ids, sessionStatuses, snap.workItemSessions, workItemById, rowState])
+  }, [sessions.byId, sessions.ids, sessionStatuses, snap.workItemSessions, workItemById, rowState, archivedFilter, orderByUpdated])
   const filteredSessions = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
     if (normalizedQuery === '') return workItemSessions
@@ -179,6 +182,16 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
       workItemId,
     ].some(value => value?.toLocaleLowerCase().includes(normalizedQuery)))
   }, [query, workItemSessions])
+  const viewOptions: readonly MenuEntry[] = [
+    { type: 'label', id: 'sort-label', text: t('workItemSort') },
+    { id: 'default-order', label: t('workItemSortDefault'), icon: <IconPinOutlineRegular /> },
+    { id: 'updated', label: t('workItemSortUpdated'), icon: <IconClockOutlineRegular /> },
+    { type: 'separator', id: 'archive-separator' },
+    { type: 'label', id: 'filter-label', text: t('workItemArchiveFilter') },
+    { id: 'hide-archived', label: t('workItemHideArchived'), icon: <IconArchiveOffOutlineRegular /> },
+    { id: 'show-archived', label: t('workItemShowArchived'), icon: <IconQueueOutlineRegular /> },
+    { id: 'only-archived', label: t('workItemOnlyArchived'), icon: <IconArchiveCheckOutlineRegular /> },
+  ]
   if (active === undefined) return null
 
   if (!wide) return <div className={css.collapsedSearch}>
@@ -190,8 +203,9 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
 
   return (
     <section className={css.sidebar} aria-label={t('workItemSessionsTitle')} data-gitee-workbench-sidebar="">
-      <header className={css.sessionHeader}>
-        {searchOpen ? <>
+      <header className={cx(css.sessionHeader, searchOpen && css.sessionHeaderSearchOpen)}>
+        {searchOpen ? <div className={css.sessionSearchBox}>
+          <IconSearchOutlineRegular size={14} />
           <input autoFocus className={css.sessionSearch} type="search" value={query}
             onChange={event => { setQuery(event.target.value) }}
             onKeyDown={event => {
@@ -202,14 +216,30 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
             placeholder={t('searchSessions')} aria-label={t('searchSessions')} />
           <button type="button" className={css.sessionHeaderButton} aria-label={t('closeSessionSearch')}
             title={t('closeSessionSearch')} onClick={() => { setQuery(''); setSearchOpen(false) }}>
-            <IconCloseOutlineRegular size={16} />
+            <IconCloseFillRegular size={14} />
           </button>
-        </> : <>
+        </div> : <>
           <span className={css.sessionHeaderTitle}>{t('workItemSessionsTitle')}</span>
           <button type="button" className={css.sessionHeaderButton} aria-label={t('searchSessions')}
             title={t('searchSessions')} onClick={() => { setSearchOpen(true) }}>
             <IconSearchOutlineRegular size={18} />
           </button>
+          <Menu
+            open={viewOptionsOpen}
+            onClose={() => { setViewOptionsOpen(false) }}
+            items={viewOptions}
+            selectedIds={[orderByUpdated ? 'updated' : 'default-order', { hide: 'hide-archived', show: 'show-archived', only: 'only-archived' }[archivedFilter]]}
+            onSelect={id => {
+              if (id === 'updated') setOrderByUpdated(true)
+              if (id === 'default-order') setOrderByUpdated(false)
+              if (id === 'hide-archived') setArchivedFilter('hide')
+              if (id === 'show-archived') setArchivedFilter('show')
+              if (id === 'only-archived') setArchivedFilter('only')
+              setViewOptionsOpen(false)
+            }}
+            align="end" dense portal
+            anchor={<Tooltip label={t('workItemViewOptions')} side="bottom" delayMs={500} portal><button type="button" className={css.sessionHeaderButton} aria-label={t('workItemViewOptions')} onClick={() => { setViewOptionsOpen(true) }}><IconSlidersTwoOutlineRegular size={18} /></button></Tooltip>}
+          />
         </>}
       </header>
       <ul className={css.workItemList} aria-label={t('workItemSessionsTitle')} data-sidebar-list-area="">
