@@ -52,7 +52,7 @@
 .closeDetails { flex: none; width: 32px; height: 32px; padding: 0; }
 .detailTabs { display: flex; flex: none; gap: 0; overflow-x: auto; padding: 0 30px; border-bottom: 1px solid var(--dsw-alias-border-l2); scrollbar-width: none; }
 .detailTab, .detailTabActive { display: inline-flex; min-height: 48px; flex: none; align-items: center; gap: 6px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 14px; cursor: pointer; }
-.detailTab span { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 10px; background: var(--dsw-alias-bg-layer-3); font-size: 12px; }
+.detailTab span, .detailTabActive span { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 10px; background: var(--dsw-alias-bg-layer-3); font-size: 12px; }
 .detailTab:hover { color: var(--dsw-alias-label-primary); }
 .detailTabActive { border-bottom-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
 .detailContent { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; padding: 24px 32px 0; box-sizing: border-box; }
