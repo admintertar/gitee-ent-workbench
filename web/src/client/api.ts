@@ -107,6 +107,8 @@ export interface WorkbenchApiClient {
   ): Promise<IssuePageSnapshot>
   getWorkItemDetail(enterpriseId: number, workItemId: number | string): Promise<{
     detail: unknown
+    children: unknown
+    childrenCount: number
     relatedIssues: unknown
     pullRequests: unknown
     attachments: unknown

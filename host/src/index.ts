@@ -291,6 +291,16 @@ function listLength(payload: unknown): number {
   return 0
 }
 
+function listRecords(payload: unknown): unknown[] {
+  if (Array.isArray(payload)) return payload
+  if (typeof payload !== 'object' || payload === null) return []
+  const record = payload as Record<string, unknown>
+  for (const key of ['data', 'items', 'results']) {
+    if (Array.isArray(record[key])) return record[key] as unknown[]
+  }
+  return []
+}
+
 function listTotalCount(payload: unknown): number | undefined {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
   const record = payload as Record<string, unknown>
@@ -1058,8 +1068,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const credential = await requireMcpToken(response)
           if (credential === undefined) return
           const basePath = `/${enterpriseId}/issues/${encodeURIComponent(issueId)}`
-          const [detail, relatedIssues, pullRequests, attachments, notes, operationLogs] = await Promise.allSettled([
+          const [detail, children, relatedIssues, pullRequests, attachments, notes, operationLogs] = await Promise.allSettled([
             mcpEnterpriseRead(`${basePath}?qt=id`, credential.value),
+            mcpEnterpriseRead(`/${enterpriseId}/issues?parent_id=${encodeURIComponent(issueId)}&page=1&per_page=100`, credential.value),
             mcpEnterpriseRead(`${basePath}/link_issues?page=1&per_page=100`, credential.value),
             mcpEnterpriseRead(`${basePath}/link_pull_request?page=1&per_page=100`, credential.value),
             mcpEnterpriseRead(`${basePath}/attach_files`, credential.value),
@@ -1067,8 +1078,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             mcpEnterpriseRead(`${basePath}/operate_logs?limit=100`, credential.value),
           ])
           if (detail.status === 'rejected') throw detail.reason
+          if (children.status === 'rejected') throw children.reason
+          const childPayload = children.value
+          const childRecords = listRecords(childPayload)
+          const childTotalCount = typeof childPayload === 'object' && childPayload !== null && !Array.isArray(childPayload)
+            ? listTotalCount(childPayload) ?? childRecords.length
+            : childRecords.length
           sendJson(response, 200, {
             detail: detail.value,
+            children: childRecords,
+            childrenCount: childTotalCount,
             relatedIssues: relatedIssues.status === 'fulfilled' ? relatedIssues.value : null,
             pullRequests: pullRequests.status === 'fulfilled' ? pullRequests.value : null,
             attachments: attachments.status === 'fulfilled' ? attachments.value : null,

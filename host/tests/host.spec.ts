@@ -186,11 +186,14 @@ async function boot(
     if (url.pathname === '/enterprises/11/issue_types/114/issue_states') {
       return jsonResponse({ total_count: 1, data: [{ id: 900, title: '待处理' }] })
     }
+    if (url.pathname === '/enterprises/11/issues' && url.searchParams.get('parent_id') === '44') {
+      return jsonResponse({ total_count: 1, data: [{ id: 45, ident: 'TASK-45', parent_id: 44, title: 'Child issue' }] })
+    }
     if (url.pathname === '/enterprises/11/issues') {
       return jsonResponse({ total_count: 1, data: [{ id: 44, issue_type: { id: 114, title: '缺陷' } }] })
     }
     if (url.pathname === '/enterprises/11/issues/44') {
-      return jsonResponse({ id: 44, ident: 'BUG-44', title: 'Example issue detail', children: [{ id: 45, title: 'Child issue' }] })
+      return jsonResponse({ id: 44, ident: 'BUG-44', title: 'Example issue detail' })
     }
     if (url.pathname === '/enterprises/11/issues/44/link_issues') return jsonResponse({ total_count: 1, data: [{ id: 46, ident: 'TASK-46', title: 'Related issue' }] })
     if (url.pathname === '/enterprises/11/issues/44/link_pull_request') return jsonResponse([{ id: 47, title: 'Fix issue #44', html_url: 'https://gitee.com/example/pulls/47' }])
@@ -464,7 +467,9 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issue_types/114/issue_states')).toBe(true)
 
       const workItemDetail = await requestJson<{
-        detail: { ident: string; children: Array<{ id: number }> }
+        detail: { ident: string }
+        children: Array<{ id: number; parent_id: number }>
+        childrenCount: number
         relatedIssues: { data: Array<{ id: number }> }
         pullRequests: Array<{ id: number }>
         attachments: Array<{ id: number }>
@@ -472,7 +477,9 @@ describe('Gitee Enterprise workbench Host', () => {
         operationLogs: Array<{ id: number }>
       }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail`, { headers: { cookie: sessionCookie } })
       expect(workItemDetail.value).toMatchObject({
-        detail: { ident: 'BUG-44', children: [{ id: 45 }] },
+        detail: { ident: 'BUG-44' },
+        children: [{ id: 45, parent_id: 44 }],
+        childrenCount: 1,
         relatedIssues: { data: [{ id: 46 }] },
         pullRequests: [{ id: 47 }],
         attachments: [{ id: 48 }],
@@ -481,6 +488,9 @@ describe('Gitee Enterprise workbench Host', () => {
         cached: false,
       })
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issues/44' && record.url.searchParams.get('qt') === 'id')).toBe(true)
+      expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issues'
+        && record.url.searchParams.get('parent_id') === '44'
+        && record.url.searchParams.get('per_page') === '100')).toBe(true)
 
       const currentUser = await requestJson<{ user: { id: number } }>(
         `${fixture.origin}/gitee-ent-workbench/api/user`, { headers: { cookie: sessionCookie } },

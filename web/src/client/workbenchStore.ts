@@ -1053,7 +1053,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       patchState({
         workItemDetail: {
           workItemId,
-          detail: typeof result.detail === 'object' && result.detail !== null ? result.detail as Record<string, unknown> : {},
+          detail: {
+            ...(typeof result.detail === 'object' && result.detail !== null ? result.detail as Record<string, unknown> : {}),
+            children: result.children,
+            children_count: result.childrenCount,
+          },
           relatedIssues: result.relatedIssues,
           pullRequests: result.pullRequests,
           attachments: result.attachments,

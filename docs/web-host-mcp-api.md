@@ -68,7 +68,7 @@ const states = statesResult.states as { data: Array<{ id: number; title: string 
 const detail = await api.getWorkItemDetail(11, 44)
 ```
 
-该按需接口通过 MCP Token 并行读取工作项详情、子工作项、关联工作项、关联代码评审、附件、评论及操作日志。详情读取失败时 Host 返回错误；其余关联列表分别读取，单个关联接口失败时对应字段为 `null`。Gitee 当前 SDK 未定义工作项关联测试用例查询接口，界面会明确展示该接口不可用。
+该按需接口通过 MCP Token 并行读取工作项详情、子工作项、关联工作项、关联代码评审、附件、评论及操作日志。子工作项通过企业工作项列表的 `parent_id` 查询参数读取，并在响应的 `children` 和 `childrenCount` 字段返回。详情或子工作项读取失败时 Host 返回错误；其余关联列表分别读取，单个关联接口失败时对应字段为 `null`。Gitee 当前 SDK 未定义工作项关联测试用例查询接口，界面会明确展示该接口不可用。
 
 ### 用户与企业成员
 
