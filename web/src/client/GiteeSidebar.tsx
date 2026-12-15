@@ -125,6 +125,7 @@ export function GiteeSidebar({ wide, expandSidebar, store, bridge, t, useSession
       return { session, workItemId, workItem: workItemId === undefined ? undefined : workItemById.get(workItemId) }
     })
       .filter((item): item is NonNullable<typeof item> => item !== undefined)
+      .filter(item => item.workItemId !== undefined)
       .sort((left, right) => Number(sessionStatuses.get(right.session.id)?.running === true)
         - Number(sessionStatuses.get(left.session.id)?.running === true))
   }, [sessions.byId, sessions.ids, sessionStatuses, snap.workItemSessions, workItemById])

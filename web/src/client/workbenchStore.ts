@@ -1015,15 +1015,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       context,
       workspaceId: workspace.workspaceId,
     })
-    await bridge.api.getOrCreateWorkItemSession({
-      enterpriseId: active.enterprise.id,
-      programId: active.program.id,
-      workItemId,
-      sessionId,
-      workspaceId: workspace.workspaceId,
-      context,
-      activate: false,
-    })
     return sessionId
   }
 

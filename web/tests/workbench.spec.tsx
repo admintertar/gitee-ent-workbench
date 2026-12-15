@@ -471,7 +471,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByText('首版占位')).toBeNull()
   })
 
-  it('recovers recent project automatically, shows DSH sessions, and stops 5-minute timer on dispose', async () => {
+  it('recovers recent project, hides unassociated DSH sessions, and stops 5-minute timer on dispose', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
 
     savePersistedState({
@@ -589,24 +589,22 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByTitle('Acme Corp / Unified Platform')).toBeNull()
     expect(screen.queryByText('常用入口')).toBeNull()
     expect(screen.queryByRole('button', { name: '/Users/dev/unified-platform' })).toBeNull()
-    expect(screen.getByText('Earlier API Debug')).toBeTruthy()
+    expect(screen.queryByText('Earlier API Debug')).toBeNull()
+    expect(screen.queryByText('Idle session')).toBeNull()
     expect(screen.queryByText('本地工作区 DSH 会话')).toBeNull()
     const sessionCards = screen.getAllByRole('button').filter(button => button.className.includes('workItemCard'))
-    expect(sessionCards[0]?.textContent).toContain('Earlier API Debug')
-    expect(sessionCards[1]?.textContent).toContain('Idle session')
-    expect(sessionCards[0]?.querySelector('[role="img"][aria-label="会话进行中"]')).not.toBeNull()
+    expect(sessionCards).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: '搜索会话' }))
     const sessionSearch = screen.getByRole('searchbox', { name: '搜索会话' })
     fireEvent.change(sessionSearch, { target: { value: 'missing-session' } })
     expect(screen.getByText('没有匹配的会话。')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '关闭会话搜索' }))
-    expect(screen.getByText('Earlier API Debug')).toBeTruthy()
+    expect(screen.queryByText('Earlier API Debug')).toBeNull()
 
     // Browsing work-item categories stays in the three main panels.
     expect(screen.queryByRole('tab', { name: '缺陷(12)' })).toBeNull()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=bug'))).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: /Earlier API Debug/ }))
-    expect(bridge.openSession).toHaveBeenCalledWith('sess-99')
+    expect(bridge.openSession).not.toHaveBeenCalled()
     expect(bridge.startSession).not.toHaveBeenCalled()
 
     // Advancing 5 minutes triggers auto-refresh once.
