@@ -8,6 +8,7 @@ const workItemSessionSchema = z.object({
   workItemId: z.union([z.number().int(), z.string()]),
   sessionId: z.string().min(1),
   context: z.string().optional(),
+  active: z.boolean().default(true),
   updatedAt: z.string().datetime(),
 })
 

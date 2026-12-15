@@ -287,6 +287,47 @@ async function authorize(fixture: HostFixture): Promise<string> {
 }
 
 describe('Gitee Enterprise workbench Host', () => {
+  it('keeps a prepared work-item session hidden until its first prompt activates the binding', async () => {
+    const fixture = await boot()
+    try {
+      const endpoint = `${fixture.origin}/gitee-ent-workbench/api/work-item-session`
+      const payload = {
+        enterpriseId: 11,
+        programId: 22,
+        workItemId: 45,
+        sessionId: 'gitee-workitem-draft',
+        workspaceId: 'workspace-test',
+        context: 'Gitee work item REQ-45: first message context',
+        activate: false,
+      }
+      const prepared = await requestJson<{ sessionId: string; existing: boolean }>(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      expect(prepared.response.status).toBe(200)
+      expect(prepared.value).toEqual({ sessionId: 'gitee-workitem-draft', existing: false })
+      expect(fixture.promptContexts.get('gitee-ent-workbench:work-item')?.text({
+        agent: { session: { id: 'gitee-workitem-draft' } },
+      })).toContain('first message context')
+
+      const listUrl = `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`
+      const beforeSend = await requestJson<{ bindings: unknown[] }>(listUrl)
+      expect(beforeSend.value.bindings).toEqual([])
+
+      const activated = await requestJson<{ sessionId: string; existing: boolean }>(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...payload, activate: true }),
+      })
+      expect(activated.value).toEqual({ sessionId: 'gitee-workitem-draft', existing: true })
+      const afterSend = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string }> }>(listUrl)
+      expect(afterSend.value.bindings).toEqual([{ workItemId: 45, sessionId: 'gitee-workitem-draft' }])
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('persists work-item context with its session and lists project bindings', async () => {
     const fixture = await boot()
     try {

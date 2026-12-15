@@ -122,6 +122,7 @@ export interface WorkbenchApiClient {
     sessionId: string
     workspaceId: string
     context: string
+    activate?: boolean
   }): Promise<{ sessionId: string; existing: boolean }>
   listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
     bindings: Array<{ workItemId: number | string; sessionId: string }>

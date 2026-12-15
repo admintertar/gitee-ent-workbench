@@ -709,6 +709,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const bindings = [...sessionBindings.table('bindings').keys()]
             .map(key => sessionBindings.table('bindings').get(key))
             .filter((record): record is NonNullable<typeof record> => record !== undefined
+              && record.active !== false
               && record.enterpriseId === enterpriseId && record.programId === programId)
             .map(record => ({ workItemId: record.workItemId, sessionId: record.sessionId }))
           sendJson(response, 200, { bindings })
@@ -727,6 +728,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             return
           }
           const requestedSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+          const activate = body?.activate !== false
           const key = workItemSessionKey(enterpriseId, programId, workItemId, requestedSessionId)
           const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : ''
           if (!workspaceId) {
@@ -742,6 +744,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           try {
             const existing = sessionBindings.table('bindings').get(key)
             if (existing !== undefined) {
+              if (activate && existing.active === false) {
+                await sessionBindings.table('bindings').put(key, {
+                  ...existing,
+                  active: true,
+                  ...(typeof body?.context === 'string' ? { context: body.context } : {}),
+                  updatedAt: new Date().toISOString(),
+                })
+              }
               sendJson(response, 200, { sessionId: existing.sessionId, existing: true })
               return
             }
@@ -752,14 +762,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             workspaceId: workspaceId as never,
             sessionId: `gitee-workitem-${createHash('sha256').update(key).digest('hex')}`,
           })).sessionId
-          await sessionBindings.table('bindings').put(key, {
+          const recordKey = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
+          const record = {
             enterpriseId,
             programId,
             workItemId,
             sessionId,
+            active: activate,
             ...(typeof body?.context === 'string' ? { context: body.context } : {}),
             updatedAt: new Date().toISOString(),
-          })
+          }
+          await sessionBindings.table('bindings').put(recordKey, record)
           sendJson(response, 200, { sessionId, existing: false })
           return
           } catch (error) {

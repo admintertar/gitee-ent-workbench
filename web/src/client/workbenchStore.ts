@@ -172,6 +172,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   }
 
   const listeners = new Set<() => void>()
+  const pendingWorkItemComposerBindings = new Map<SessionId, {
+    readonly enterpriseId: number
+    readonly programId: number
+    readonly workItemId: number | string
+    readonly context: string
+    readonly workspaceId: WorkspaceId
+  }>()
   let disposed = false
   let settingsOpener: ((sectionId?: string) => void) | undefined
   let refreshTimer: number | undefined
@@ -998,6 +1005,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       repositories: state.projectData?.repositories ?? [],
       item,
     })
+    pendingWorkItemComposerBindings.set(sessionId, {
+      enterpriseId: active.enterprise.id,
+      programId: active.program.id,
+      workItemId,
+      context,
+      workspaceId: workspace.workspaceId,
+    })
     await bridge.api.getOrCreateWorkItemSession({
       enterpriseId: active.enterprise.id,
       programId: active.program.id,
@@ -1005,12 +1019,40 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       workspaceId: workspace.workspaceId,
       context,
+      activate: false,
     })
-    await bridge.refreshSessions()
     return sessionId
   }
 
   const bindWorkItemSession = async (workItemId: number | string, sessionId: SessionId): Promise<void> => {
+    const active = state.activeProject
+    if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
+    const workspaceId = active.binding.workspaceId
+    const pending = pendingWorkItemComposerBindings.get(sessionId)
+    if (pending !== undefined && String(pending.workItemId) !== String(workItemId)) {
+      throw new Error('工作项草稿已切换，请重新发送。')
+    }
+    if (pending === undefined && !workspaceId) throw new Error('当前 DSH Workspace 无效。')
+    const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
+    const context = pending?.context ?? (item === undefined ? '' : buildWorkItemPrompt({
+      enterpriseName: active.enterprise.name,
+      programName: active.program.name,
+      localRootPath: active.binding.localRootPath,
+      repositories: state.projectData?.repositories ?? [],
+      item,
+    }))
+    const sessionWorkspaceId = pending?.workspaceId ?? workspaceId
+    if (!sessionWorkspaceId) throw new Error('当前 DSH Workspace 无效。')
+    await bridge.api.getOrCreateWorkItemSession({
+      enterpriseId: pending?.enterpriseId ?? active.enterprise.id,
+      programId: pending?.programId ?? active.program.id,
+      workItemId,
+      sessionId,
+      workspaceId: sessionWorkspaceId,
+      context,
+      activate: true,
+    })
+    pendingWorkItemComposerBindings.delete(sessionId)
     patchState(previous => ({
       ...previous,
       workItemSessions: {
@@ -1018,6 +1060,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         [String(workItemId)]: [...(previous.workItemSessions[String(workItemId)] ?? []), sessionId],
       },
     }))
+    await bridge.refreshSessions()
   }
 
   const openWorkItemSession = async (workItemId: number | string): Promise<SessionId> => {
