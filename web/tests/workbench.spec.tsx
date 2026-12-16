@@ -649,6 +649,38 @@ describe('gitee-ent-workbench-web', () => {
     store.dispose()
   })
 
+  it('renders adjacent Gitee Markdown images and ignores unsafe image URLs', async ({ onTestFinished }) => {
+    const firstImage = 'https://foruda.gitee.com/images/1755598884677938572/69eddddc_16037135.png'
+    const secondImage = 'https://foruda.gitee.com/images/1755598906483594261/678a020f_16037135.png'
+    const description = '![first](' + firstImage + ')![second](' + secondImage + ') ![unsafe](http://unsafe.example/image.png)'
+    const { store, bridge } = await createComposerStore({
+      listIssues: async () => ({
+        issues: [{
+          id: 45, ident: 'TASK-45', title: 'Markdown description', description: '',
+          category: 'task', typeLabel: '任务', stateName: '进行中', labels: [], raw: {},
+        }],
+        page: 1, perPage: 20, hasMore: false, loadedAt: '', cached: false,
+      }),
+      getWorkItemDetail: async () => ({ detail: { description }, children: [], childrenCount: 0 }),
+    })
+    onTestFinished(() => store.dispose())
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    const images = await panel.findAllByRole('img')
+    expect(images).toHaveLength(2)
+    expect(images.map(image => image.getAttribute('src'))).toEqual([firstImage, secondImage])
+    expect(images.map(image => image.getAttribute('loading'))).toEqual(['lazy', 'lazy'])
+  })
+
   it('does not start the previous item composer after an external work-item selection change', async ({ onTestFinished }) => {
     const { store, bridge, createBinding } = await createComposerStore()
     onTestFinished(() => store.dispose())

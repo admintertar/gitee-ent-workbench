@@ -40,7 +40,9 @@
     "test": "cd .. && node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts"
   },
   "dependencies": {
-    "clsx": "^2.1.1"
+    "clsx": "^2.1.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "0.3.0-rc.2",
