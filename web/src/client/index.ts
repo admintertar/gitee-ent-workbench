@@ -285,6 +285,7 @@ export function apply(ctx: Context): void {
 
   ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher',
+    priority: -100,
     locale: NS,
     inject: () => slotInjected,
   }, GiteeAccountSettingsLauncher))

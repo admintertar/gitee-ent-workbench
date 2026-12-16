@@ -1654,7 +1654,7 @@ describe('gitee-ent-workbench', () => {
     await vi.waitFor(() => { expect(registerSpecs.some(spec => spec.name === 'settings.launcher')).toBe(true) })
     declareSlot('sidebar.session.row.trailing')
     await vi.waitFor(() => { expect(workbenchStore).toBeDefined() })
-    expect(registerSpecs.find(spec => spec.name === 'settings.launcher')?.priority).toBeUndefined()
+    expect(registerSpecs.find(spec => spec.name === 'settings.launcher')?.priority).toBe(-100)
     expect(registerSpecs.filter(spec => spec.name === 'settings.section').map(spec => ({
       id: spec.id,
       label: typeof spec.label === 'function' ? spec.label() : spec.label,
