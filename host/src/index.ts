@@ -1,6 +1,7 @@
 /** Gitee Enterprise workbench Host routes and Gitee MCP registration. */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -634,6 +635,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     transport: 'stdio',
     command: 'npx',
     args: ['-y', '@gitee/mcp-gitee-ent'],
+    // Keep npm exec outside the DSH workspace: its vendor CLAUDE.md symlink is treated as a broken workspace package.
+    cwd: tmpdir(),
     env: { GITEE_ENT_MCP_ACCESS_TOKEN: '${credential:GITEE_ENT_MCP_ACCESS_TOKEN}' },
     toolLoading: 'on-demand',
   }), `gitee-ent-workbench: MCP ${MCP_SERVER_NAME}`)

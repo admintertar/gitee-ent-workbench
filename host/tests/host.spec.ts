@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
+import { tmpdir } from 'node:os'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { Context } from '@deepseek-ai/cordis'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
@@ -734,6 +735,7 @@ describe('Gitee Enterprise workbench Host', () => {
       transport: 'stdio',
       command: 'npx',
       args: ['-y', '@gitee/mcp-gitee-ent'],
+      cwd: tmpdir(),
       env: { GITEE_ENT_MCP_ACCESS_TOKEN: '${credential:GITEE_ENT_MCP_ACCESS_TOKEN}' },
       toolLoading: 'on-demand',
     })
