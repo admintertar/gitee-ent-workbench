@@ -67,10 +67,11 @@ function useCategory(store: WorkbenchStore, category: WorkItemCategory) {
   return snap
 }
 
-function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessionStatus, SessionProvider, renderSlot, renderFactorySlot }: WorkItemsPageProps & {
+function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessionStatus, useDocumentPortal, SessionProvider, renderSlot, renderFactorySlot }: WorkItemsPageProps & {
   readonly SessionProvider: import('@deepseek-ai/dsh-client-ui-slots/client').SessionProviderComponent
   readonly renderSlot: RequirementPageProps['renderSlot'] & TaskPageProps['renderSlot'] & BugPageProps['renderSlot']
 }) {
+  const Portal = useDocumentPortal()
   const snap = useCategory(store, category)
   const sessions = useSessions(list => list)
   const sessionStatuses = useSessionStatus(statuses => statuses)
@@ -197,7 +198,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
         {snap.error ? <li className={css.error}>{snap.error.message}</li> : null}
         </ul>
       </div>
-      {selectedItem ? <>
+      {selectedItem ? <Portal><>
         <button type="button" className={css.detailBackdrop} aria-label={t('workItemCloseDetails')}
           onClick={() => { store.setSelectedWorkItemId(undefined) }} />
         <aside className={css.detailPanel} aria-label={t('workItemDetails')}>
@@ -294,7 +295,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
             </SessionProvider> : null}
           </div>
         </aside>
-      </> : null}
+      </></Portal> : null}
     </main>
   )
 }

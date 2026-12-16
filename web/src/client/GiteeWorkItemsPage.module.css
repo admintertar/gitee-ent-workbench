@@ -93,8 +93,8 @@
 .detailComposer { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 180px; box-sizing: border-box; padding: 0 32px; overflow: visible; background: transparent; pointer-events: none; }
 .detailComposer :global([data-conversation-content]) { width: 100%; height: 180px; min-height: 180px; overflow: visible; background: transparent; pointer-events: none; --dsh-chat-content-width: 100%; --dsh-composer-card-max-width: 100%; --dsh-composer-side-clearance: 0px; }
 .detailComposer :global([data-conversation-region='composer']) { background: transparent !important; pointer-events: none; }
-.detailComposer :global([data-conversation-content] [data-conversation-scroll]) { background: transparent; }
-.detailComposer :global([data-composer-card]) { width: calc(100% + 7px); max-width: none; align-self: flex-start; pointer-events: auto; }
+.detailComposer :global([data-conversation-content] [data-conversation-scroll]) { width: calc(100% + 48px); margin-inline: -24px; padding-inline: 0; box-sizing: border-box; scrollbar-gutter: auto; background: transparent; }
+.detailComposer :global([data-composer-card]) { width: calc(100% - 48px); max-width: calc(100% - 48px); align-self: center; pointer-events: auto; }
 .activityEmpty { padding: 24px 8px; color: var(--dsw-alias-label-tertiary); text-align: center; font-size: 13px; }
 
 @media (max-width: 900px) {
