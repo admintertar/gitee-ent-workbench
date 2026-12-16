@@ -831,10 +831,10 @@ describe('gitee-ent-workbench-web', () => {
     store.dispose()
   })
 
-  it('renders adjacent Gitee Markdown images and ignores unsafe image URLs', async ({ onTestFinished }) => {
+  it('extracts adjacent Gitee Markdown images and opens an image preview', async ({ onTestFinished }) => {
     const firstImage = 'https://foruda.gitee.com/images/1755598884677938572/69eddddc_16037135.png'
     const secondImage = 'https://foruda.gitee.com/images/1755598906483594261/678a020f_16037135.png'
-    const description = '![first](' + firstImage + ')![second](' + secondImage + ') ![unsafe](http://unsafe.example/image.png)'
+    const description = '# Description\n\nHere is text before ![first](' + firstImage + ')![second](' + secondImage + ') and after\n\n**Bold text**\n\n| Screenshot |\n| --- |\n| ![table image](' + secondImage + ') |\n\n![unsafe](http://unsafe.example/image.png)\n\n    ![code](' + firstImage + ')'
     const { store, bridge } = await createComposerStore({
       listIssues: async () => ({
         issues: [{
@@ -857,10 +857,21 @@ describe('gitee-ent-workbench-web', () => {
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
 
     const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    const images = await panel.findAllByRole('img')
-    expect(images).toHaveLength(2)
-    expect(images.map(image => image.getAttribute('src'))).toEqual([firstImage, secondImage])
-    expect(images.map(image => image.getAttribute('loading'))).toEqual(['lazy', 'lazy'])
+    const imageField = within(await panel.findByRole('region', { name: zh.workItemImages }))
+    const images = await imageField.findAllByRole('img')
+    expect(images).toHaveLength(3)
+    expect(images.map(image => image.getAttribute('src'))).toEqual([firstImage, secondImage, secondImage])
+    expect(images.map(image => image.getAttribute('loading'))).toEqual(['lazy', 'lazy', 'lazy'])
+    expect(panel.getByText(/Here is text before first second and after/)).toBeTruthy()
+    expect(panel.getByText('Bold text')).toBeTruthy()
+    expect(panel.queryByText(/unsafe\.example/)).toBeNull()
+    expect(panel.getByText('![code](' + firstImage + ')')).toBeTruthy()
+
+    fireEvent.click(imageField.getByRole('button', { name: 'first' }))
+    const preview = within(screen.getByRole('dialog', { name: 'first' }))
+    expect(preview.getByRole('img', { name: 'first' }).getAttribute('src')).toBe(firstImage)
+    fireEvent.click(preview.getByRole('button', { name: zh.workItemImagePreviewClose }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('does not start the previous item composer after an external work-item selection change', async ({ onTestFinished }) => {

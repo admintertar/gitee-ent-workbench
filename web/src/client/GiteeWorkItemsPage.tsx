@@ -432,10 +432,12 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                   <DetailField label={t('workItemLabels')} value={detailStrings(detailed?.labels).join('、') || selectedItem.labels.join('、')} />
                   <DetailField label={t('workItemCollaborators')} value={detailStrings(detailed?.collaborators, ['name', 'login']).join('、')} />
                 </dl>
-                <section className={css.descriptionSection}>
-                  <h3>{t('workItemDescription')}</h3>
-                  <WorkItemDescription value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim() || t('workItemNoDescription')} />
-                </section>
+                <div className={css.descriptionContent}>
+                  <WorkItemDescription imageLabel={t('workItemImages')}
+                    descriptionLabel={t('workItemDescription')}
+                    emptyLabel={t('workItemNoDescription')} closeLabel={t('workItemImagePreviewClose')}
+                    value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim()} />
+                </div>
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>
                     <button type="button" className={activityTab === 'sessions' ? css.activityTabActive : css.activityTab}
