@@ -5,7 +5,7 @@ import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, P
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { NS } from './locales.ts'
-import type { WorkItemCategory } from './types.ts'
+import type { WorkItemCategory, WorkItemDetailSection } from './types.ts'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import { WORK_ITEM_SESSION_SCOPE_SLOTS } from './WorkItemSessionScope.tsx'
@@ -79,6 +79,28 @@ function WorkItemFilter({ label, allLabel, value, options, onChange }: {
   </div>
 }
 
+function renderDetailSection(
+  section: WorkItemDetailSection,
+  value: unknown,
+  emptyLabel: string,
+  snapshot: ReturnType<WorkbenchStore['getSnapshot']>,
+  onRetry: () => void,
+  t: WorkItemsPageProps['t'],
+) {
+  const detail = snapshot.workItemDetail
+  const error = detail?.sectionErrors[section]
+  if (detail?.loadingSections.includes(section)) {
+    return <div className={css.detailEmpty}>{t('workItemDetailLoading')}</div>
+  }
+  if (error !== undefined) {
+    return <div className={css.detailSectionError} role="alert">
+      <span>{error.message}</span>
+      <Button variant="outline" onClick={onRetry}>{t('recoveryRetry')}</Button>
+    </div>
+  }
+  return <DetailRecords value={value} emptyLabel={emptyLabel} />
+}
+
 const titleKey = {
   requirement: 'filterRequirement',
   task: 'filterTask',
@@ -104,6 +126,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const listRef = useRef<HTMLDivElement>(null)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
+  const [composerRequested, setComposerRequested] = useState(false)
   const [composerSession, setComposerSession] = useState<{
     readonly workItemId: number | string
     readonly reference: SessionReference
@@ -115,6 +138,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
   const workItemId = selectedItem?.id
+  const [composerTargetId, setComposerTargetId] = useState<string>()
   const detailed = snap.workItemDetail?.workItemId !== undefined
     && String(snap.workItemDetail.workItemId) === String(snap.selectedWorkItemId)
     ? snap.workItemDetail.detail
@@ -132,7 +156,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   useEffect(() => {
     setComposerSession(undefined)
     setComposerError(undefined)
-    if (workItemId === undefined) return
+    if (workItemId === undefined || !composerRequested || composerTargetId !== String(workItemId)) return
     const draft = new AbortController()
     let alive = true
     let release = () => draft.abort()
@@ -156,7 +180,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
           bridge.openSession(id)
           bridge.selectPanel(null)
           setComposerSession(undefined)
-          setComposerGeneration(value => value + 1)
+          setComposerRequested(false)
         }).catch(showError)
         return bindAttempt
       }
@@ -172,7 +196,31 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       alive = false
       release()
     }
-  }, [bridge, composerGeneration, workItemId, store, t])
+  }, [bridge, composerGeneration, composerRequested, composerTargetId, workItemId, store, t])
+
+  useEffect(() => {
+    if (composerTargetId !== undefined && composerTargetId !== String(workItemId)) {
+      setComposerTargetId(undefined)
+      setComposerRequested(false)
+    }
+  }, [composerTargetId, workItemId])
+
+  const activeDetailSection: WorkItemDetailSection | undefined = detailTab === 'related' ? 'related'
+    : detailTab === 'reviews' ? 'reviews'
+      : detailTab === 'attachments' ? 'attachments'
+        : detailTab === 'details' && activityTab === 'notes' ? 'notes'
+          : detailTab === 'details' && activityTab === 'logs' ? 'logs' : undefined
+
+  useEffect(() => {
+    if (activeDetailSection !== undefined && snap.selectedWorkItemId !== undefined) {
+      void store.loadWorkItemDetailSection(activeDetailSection)
+    }
+  }, [activeDetailSection, snap.selectedWorkItemId, store])
+
+  const renderSection = (section: WorkItemDetailSection, value: unknown, emptyLabel: string) =>
+    renderDetailSection(section, value, emptyLabel, snap,
+      () => { void store.loadWorkItemDetailSection(section, true) }, t)
+  const isDetailSectionLoading = (section: WorkItemDetailSection) => snap.workItemDetail?.loadingSections.includes(section) === true
 
   useEffect(() => {
     void store.loadWorkItemFilterData()
@@ -210,14 +258,23 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
         <WorkItemFilter label={t('stateFilter')} allLabel={t('filterAllStates')} value={snap.stateFilter}
           options={snap.workItemFilters.statesByCategory[category]} onChange={value => { store.setStateFilter(value) }} />
       </div>
+      {snap.workItemFilterLoading ? <p className={css.filterDataStatus}>{t('workItemFilterDataLoading')}</p> : null}
+      {snap.workItemFilterError ? <p className={css.filterDataError} role="alert">
+        <span>{snap.workItemFilterError.message}</span>
+        <Button variant="ghost" onClick={() => { void store.retryWorkItemFilterData() }}>{t('recoveryRetry')}</Button>
+      </p> : null}
       {snap.phase !== 'workbench' ? <p>{t('workItemsEmpty')}</p> : null}
       <div ref={listRef} className={css.listScroll}>
         <ul className={css.list} data-work-items-list="">
         {issues.length === 0 ? <li className={css.empty}>{isLoading ? t('searchingWorkItems') : t('workItemsEmpty')}</li> : issues.map(item => (
           <li key={item.id}>
             <button type="button" className={`${css.item} ${String(item.id) === String(snap.selectedWorkItemId) ? css.itemSelected : ''}`} onClick={() => {
+              setComposerTargetId(undefined)
+              setComposerRequested(false)
+              setComposerError(undefined)
               store.setSelectedWorkItemId(item.id)
               setDetailTab('details')
+              setActivityTab('sessions')
             }}>
               <span className={css.itemMain}>
                 <span className={css.identity}>
@@ -246,7 +303,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       </div>
       {selectedItem ? <Portal><>
         <button type="button" className={css.detailBackdrop} aria-label={t('workItemCloseDetails')}
-          onClick={() => { store.setSelectedWorkItemId(undefined) }} />
+          onClick={() => { setComposerTargetId(undefined); setComposerRequested(false); store.setSelectedWorkItemId(undefined) }} />
         <aside className={css.detailPanel} aria-label={t('workItemDetails')}>
           <header className={css.detailHeader}>
             <div className={css.detailHeading}>
@@ -254,7 +311,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
               <p>{detailString(detailed, 'author', 'name', 'login') ?? selectedItem.authorName ?? ''}{t('workItemCreatedAt')} {formatDate(detailString(detailed, 'created_at') ?? selectedItem.createdAt)}{(detailString(detailed, 'updated_at') ?? selectedItem.updatedAt) ? ` · ${t('workItemUpdatedAt')} ${formatDate(detailString(detailed, 'updated_at') ?? selectedItem.updatedAt)}` : ''}</p>
             </div>
             <Button variant="ghost" className={css.closeDetails} aria-label={t('workItemCloseDetails')}
-              onClick={() => { store.setSelectedWorkItemId(undefined) }}>
+              onClick={() => { setComposerTargetId(undefined); setComposerRequested(false); store.setSelectedWorkItemId(undefined) }}>
               <IconCloseOutlineRegular size={16} />
             </Button>
           </header>
@@ -318,18 +375,27 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                       </button>)}
                     </div>
                   </>
-                    : <DetailRecords value={activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs}
-                      emptyLabel={activityTab === 'notes' ? t('workItemNoComments') : t('workItemNoOperationLogs')} />}
+                    : isDetailSectionLoading(activityTab === 'notes' ? 'notes' : 'logs')
+                      ? <div className={css.activityEmpty}>{t('workItemDetailLoading')}</div>
+                      : renderSection(activityTab === 'notes' ? 'notes' : 'logs',
+                      activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs,
+                      activityTab === 'notes' ? t('workItemNoComments') : t('workItemNoOperationLogs'))}
                 </section>
               </div> : detailTab === 'children' ? <DetailRecords value={detailed?.children} emptyLabel={t('workItemNoChildren')} />
-                : detailTab === 'related' ? <DetailRecords value={snap.workItemDetail?.relatedIssues} emptyLabel={t('workItemNoRelatedItems')} />
-                  : detailTab === 'reviews' ? <DetailRecords value={snap.workItemDetail?.pullRequests} emptyLabel={t('workItemNoPullRequests')} />
-                    : detailTab === 'attachments' ? <DetailRecords value={snap.workItemDetail?.attachments} emptyLabel={t('workItemNoAttachments')} />
+                : detailTab === 'related' ? renderSection('related', snap.workItemDetail?.relatedIssues, t('workItemNoRelatedItems'))
+                  : detailTab === 'reviews' ? renderSection('reviews', snap.workItemDetail?.pullRequests, t('workItemNoPullRequests'))
+                    : detailTab === 'attachments' ? renderSection('attachments', snap.workItemDetail?.attachments, t('workItemNoAttachments'))
                       : detailTab === 'documents' ? <DetailRecords value={detailed?.documents} emptyLabel={t('workItemNoDocuments')} />
                         : detailTab === 'tests' ? <div className={css.detailEmpty}>{t('workItemTestsUnavailable')}</div>
                         : <DetailRecords value={snap.workItemDetail?.operationLogs} emptyLabel={t('workItemNoActivity')} />}
           <div className={css.detailComposer}>
             {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
+            {(!composerRequested || composerError !== undefined) && composerSession?.workItemId !== selectedItem.id ? <Button variant="outline"
+              className={css.startComposer} onClick={() => { setComposerError(undefined); setComposerTargetId(String(workItemId)); setComposerRequested(true); setComposerGeneration(value => value + 1) }}>
+              {t('workItemPrepareSession')}
+            </Button> : null}
+            {composerRequested && composerSession === undefined && composerError === undefined
+              ? <p className={css.composerLoading}>{t('workItemSessionStarting')}</p> : null}
             {composerSession?.workItemId === selectedItem.id ? <SessionProvider session={composerSession.reference}>
               {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: composerSession.onSent })
                 : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: composerSession.onSent })

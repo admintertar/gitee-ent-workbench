@@ -337,11 +337,19 @@ describe('gitee-ent-workbench-web', () => {
   })
 
   it('loads work-item detail data through the Host route', async () => {
-    const fetchMock = vi.fn(async () => makeJsonResponse({ detail: { id: 44 }, relatedIssues: [], pullRequests: [], attachments: [], notes: [], operationLogs: [] }))
+    const fetchMock = vi.fn(async () => makeJsonResponse({ detail: { id: 44 }, children: [], childrenCount: 0 }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(createWorkbenchApi().getWorkItemDetail(11, 44)).resolves.toMatchObject({ detail: { id: 44 } })
     expect(String(fetchMock.mock.calls[0]?.[0]))
       .toBe('/gitee-ent-workbench/api/enterprises/11/issues/44/detail')
+  })
+
+  it('loads work-item detail sections through their on-demand Host route', async () => {
+    const fetchMock = vi.fn(async () => makeJsonResponse({ section: 'notes', data: { total_count: 0, data: [] }, cached: false }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(createWorkbenchApi().getWorkItemDetailSection(11, 44, 'notes')).resolves.toEqual({ total_count: 0, data: [] })
+    expect(String(fetchMock.mock.calls[0]?.[0]))
+      .toBe('/gitee-ent-workbench/api/enterprises/11/issues/44/detail/notes')
   })
 
   it('sends the selected work-item category to the paginated endpoint', async () => {
@@ -364,7 +372,7 @@ describe('gitee-ent-workbench-web', () => {
       .toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug&assignee_id=7&issue_state_ids=900')
   })
 
-  async function createComposerStore() {
+  async function createComposerStore(apiOverrides: Partial<WorkbenchBridge['api']> = {}) {
     savePersistedState({
       recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
       bindings: {
@@ -401,6 +409,7 @@ describe('gitee-ent-workbench-web', () => {
       listIssueTypes: async () => ({ types: [], cached: false }),
       getOrCreateWorkItemSession: createBinding,
       discardWorkItemSessionDraft: discardDraft,
+      ...apiOverrides,
     }
     const release = vi.fn()
     const bridge = makeBridge({
@@ -447,6 +456,67 @@ describe('gitee-ent-workbench-web', () => {
     expect(discardDraft).not.toHaveBeenCalled()
   })
 
+  it('loads all enterprise members for filters and reuses the result for later renders', async ({ onTestFinished }) => {
+    const members = Array.from({ length: 150 }, (_, index) => ({ id: index + 1, username: 'member-' + (index + 1) }))
+    const memberPages = vi.fn(async (_enterpriseId: number, options?: { page?: number; per_page?: number }) => {
+      const page = options?.page ?? 1
+      const start = (page - 1) * 100
+      return { members: { total_count: members.length, data: members.slice(start, start + 100) }, cached: false }
+    })
+    const { store } = await createComposerStore({ listEnterpriseMembers: memberPages })
+    onTestFinished(() => store.dispose())
+
+    await vi.waitFor(() => { expect(store.getSnapshot().workItemFilterLoading).toBe(false) })
+    expect(memberPages.mock.calls.map(([, options]) => options?.page)).toEqual([1, 2])
+    expect(store.getSnapshot().workItemFilters.assignees).toHaveLength(150)
+
+    await store.loadWorkItemFilterData()
+    expect(memberPages).toHaveBeenCalledTimes(2)
+  })
+
+  it('follows total_count through short member pages and stops when the endpoint returns no records', async ({ onTestFinished }) => {
+    const memberPages = vi.fn<WorkbenchBridge['api']['listEnterpriseMembers']>()
+      .mockResolvedValueOnce({ members: { total_count: 150, data: Array.from({ length: 60 }, (_, id) => ({ id: id + 1, username: 'first-' + id })) }, cached: false })
+      .mockResolvedValueOnce({ members: { total_count: 150, data: Array.from({ length: 60 }, (_, id) => ({ id: id + 61, username: 'second-' + id })) }, cached: false })
+      .mockResolvedValueOnce({ members: { total_count: 150, data: [] }, cached: false })
+    const { store } = await createComposerStore({ listEnterpriseMembers: memberPages })
+    onTestFinished(() => store.dispose())
+
+    await vi.waitFor(() => { expect(store.getSnapshot().workItemFilterLoading).toBe(false) })
+    expect(memberPages.mock.calls.map(([, options]) => options?.page)).toEqual([1, 2, 3])
+    expect(store.getSnapshot().workItemFilters.assignees).toHaveLength(120)
+  })
+
+  it('keeps state filters available when member loading fails and retries only on request', async ({ onTestFinished }) => {
+    const memberPages = vi.fn<WorkbenchBridge['api']['listEnterpriseMembers']>().mockRejectedValue(new Error('Member permission denied'))
+    const issueTypes = vi.fn<WorkbenchBridge['api']['listIssueTypes']>().mockResolvedValue({
+      types: [{ id: 114, category: 'bug', title: 'Defect' }], cached: false,
+    })
+    const issueStates = vi.fn<WorkbenchBridge['api']['listIssueTypeStates']>().mockResolvedValue({
+      states: [{ id: 900, title: 'Open' }], cached: false,
+    })
+    const { store } = await createComposerStore({
+      listEnterpriseMembers: memberPages,
+      listIssueTypes: issueTypes,
+      listIssueTypeStates: issueStates,
+    })
+    onTestFinished(() => store.dispose())
+
+    await vi.waitFor(() => { expect(store.getSnapshot().workItemFilterError?.message).toBe('Member permission denied') })
+    expect(store.getSnapshot().workItemFilters.statesByCategory.bug).toEqual([{ id: '900', name: 'Open' }])
+    expect(store.getSnapshot().error).toBeUndefined()
+
+    await store.loadWorkItemFilterData()
+    expect(memberPages).toHaveBeenCalledTimes(1)
+    expect(issueTypes).toHaveBeenCalledTimes(1)
+
+    memberPages.mockResolvedValue({ members: [{ id: 7, username: 'alice' }], cached: false })
+    await store.retryWorkItemFilterData()
+    expect(memberPages).toHaveBeenCalledTimes(2)
+    expect(store.getSnapshot().workItemFilterError).toBeUndefined()
+    expect(store.getSnapshot().workItemFilters.assignees).toEqual([{ id: '7', name: 'alice' }])
+  })
+
   it('removes the pending composer binding when Host pre-binding fails', async ({ onTestFinished }) => {
     const { store, createBinding } = await createComposerStore()
     onTestFinished(() => store.dispose())
@@ -476,9 +546,11 @@ describe('gitee-ent-workbench-web', () => {
     expect(store.getSnapshot().workItemSessions).toEqual({})
   })
 
-  it('waits for pre-binding on the task page and releases the unsent draft on close', async ({ onTestFinished }) => {
+  it('creates a composer only when requested and releases the unsent draft on close', async ({ onTestFinished }) => {
     const { store, bridge, release, createBinding, discardDraft } = await createComposerStore()
     onTestFinished(() => store.dispose())
+    vi.mocked(bridge.createWorkspace).mockClear()
+    vi.mocked(bridge.connectWorkspace).mockClear()
     let finishPrebind!: () => void
     createBinding.mockReturnValueOnce(new Promise(resolve => {
       finishPrebind = () => resolve({ sessionId: 'session-new', existing: false })
@@ -493,18 +565,96 @@ describe('gitee-ent-workbench-web', () => {
     } as Parameters<typeof GiteeTasksPage>[0]
     render(<GiteeTasksPage {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    expect(bridge.createWorkspace).not.toHaveBeenCalled()
+    expect(bridge.connectWorkspace).not.toHaveBeenCalled()
+    expect(createBinding).not.toHaveBeenCalled()
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
     await waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
+    expect(bridge.createWorkspace).toHaveBeenCalledOnce()
+    expect(bridge.connectWorkspace).toHaveBeenCalledOnce()
     const prepared = createBinding.mock.calls[0]?.[0]
     expect(prepared).toMatchObject({ workItemId: 45, activate: false })
     expect(screen.queryByRole('button', { name: 'Send prompt' })).toBeNull()
 
     await act(async () => { finishPrebind() })
-    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
     expect(panel.getByRole('button', { name: 'Send prompt' })).toBeTruthy()
     fireEvent.click(panel.getByRole('button', { name: zh.workItemCloseDetails }))
     expect(release).toHaveBeenCalledOnce()
     expect(discardDraft).toHaveBeenCalledWith(expect.objectContaining({ draftId: prepared?.draftId, workItemId: 45 }))
     expect(createBinding).toHaveBeenCalledOnce()
+  })
+
+  it('loads work-item detail sections only when opened and reuses loaded sections', async ({ onTestFinished }) => {
+    const detailRequest = vi.fn<WorkbenchBridge['api']['getWorkItemDetail']>().mockResolvedValue({
+      detail: { id: 45, title: 'Lazy detail' }, children: [], childrenCount: 0,
+    })
+    const sectionRequest = vi.fn<WorkbenchBridge['api']['getWorkItemDetailSection']>().mockResolvedValue({ data: [{ id: 77, title: 'Related' }] })
+    const { store, bridge } = await createComposerStore({ getWorkItemDetail: detailRequest, getWorkItemDetailSection: sectionRequest })
+    onTestFinished(() => store.dispose())
+    vi.mocked(bridge.createWorkspace).mockClear()
+    vi.mocked(bridge.connectWorkspace).mockClear()
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    await waitFor(() => { expect(store.getSnapshot().workItemDetailLoading).toBe(false) })
+    expect(detailRequest).toHaveBeenCalledOnce()
+    expect(sectionRequest).not.toHaveBeenCalled()
+    expect(bridge.createWorkspace).not.toHaveBeenCalled()
+    expect(bridge.connectWorkspace).not.toHaveBeenCalled()
+
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemTabRelated }))
+    await waitFor(() => { expect(sectionRequest).toHaveBeenCalledOnce() })
+    expect(sectionRequest).toHaveBeenCalledWith(11, 45, 'related')
+    expect(panel.getByText('Related')).toBeTruthy()
+
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemTabDetails }))
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemTabRelated }))
+    expect(sectionRequest).toHaveBeenCalledOnce()
+  })
+
+  it('does not start the previous item composer after an external work-item selection change', async ({ onTestFinished }) => {
+    const { store, bridge, createBinding } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    vi.mocked(bridge.createWorkspace).mockClear()
+    vi.mocked(bridge.connectWorkspace).mockClear()
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
+    await waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
+
+    act(() => { store.setSelectedWorkItemId(46) })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(bridge.createWorkspace).toHaveBeenCalledOnce()
+    expect(bridge.connectWorkspace).toHaveBeenCalledOnce()
+    expect(createBinding).toHaveBeenCalledOnce()
+  })
+
+  it('keeps section loading settled when the core detail request fails', async ({ onTestFinished }) => {
+    const detailRequest = vi.fn<WorkbenchBridge['api']['getWorkItemDetail']>().mockRejectedValue(new Error('Core detail unavailable'))
+    const sectionRequest = vi.fn<WorkbenchBridge['api']['getWorkItemDetailSection']>()
+    const { store } = await createComposerStore({ getWorkItemDetail: detailRequest, getWorkItemDetailSection: sectionRequest })
+    onTestFinished(() => store.dispose())
+
+    store.setSelectedWorkItemId(45)
+    await expect(store.loadWorkItemDetailSection('related')).resolves.toBeUndefined()
+    await vi.waitFor(() => { expect(store.getSnapshot().workItemDetailError?.message).toBe('Core detail unavailable') })
+    expect(sectionRequest).not.toHaveBeenCalled()
   })
 
   it('keeps assignee and state filters on five-minute project refreshes', async () => {

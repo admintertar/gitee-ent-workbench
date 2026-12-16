@@ -1145,6 +1145,36 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           return
         }
 
+        if (request.method === 'GET' && segments.length === 6 && segments[0] === 'enterprises'
+          && segments[2] === 'issues' && segments[4] === 'detail') {
+          if (await requireSession(request, response) === undefined) return
+          const enterpriseId = parseIdentifier(segments[1] ?? '')
+          const issueId = segments[3] ?? ''
+          const section = segments[5]
+          if (enterpriseId === undefined || !/^[A-Za-z0-9_-]{1,100}$/.test(issueId)) {
+            sendError(response, 400, 'invalid-work-item-id', '企业 ID 或工作项 ID 无效。')
+            return
+          }
+          if (section !== 'related' && section !== 'reviews' && section !== 'attachments'
+            && section !== 'notes' && section !== 'logs') {
+            sendError(response, 404, 'not-found', '未找到工作项详情区块。')
+            return
+          }
+          const credential = await requireMcpToken(response)
+          if (credential === undefined) return
+          const basePath = `/${enterpriseId}/issues/${encodeURIComponent(issueId)}`
+          const sectionPaths = {
+            related: `${basePath}/link_issues?page=1&per_page=100`,
+            reviews: `${basePath}/link_pull_request?page=1&per_page=100`,
+            attachments: `${basePath}/attach_files`,
+            notes: `${basePath}/notes?page=1&per_page=100&direction=desc`,
+            logs: `${basePath}/operate_logs?limit=100`,
+          } as const
+          const data = await mcpEnterpriseRead(sectionPaths[section], credential.value)
+          sendJson(response, 200, { section, data, cached: false })
+          return
+        }
+
         if (request.method === 'GET' && segments.length === 5 && segments[0] === 'enterprises'
           && segments[2] === 'issues' && segments[4] === 'detail') {
           if (await requireSession(request, response) === undefined) return
@@ -1157,14 +1187,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const credential = await requireMcpToken(response)
           if (credential === undefined) return
           const basePath = `/${enterpriseId}/issues/${encodeURIComponent(issueId)}`
-          const [detail, children, relatedIssues, pullRequests, attachments, notes, operationLogs] = await Promise.allSettled([
+          const [detail, children] = await Promise.allSettled([
             mcpEnterpriseRead(`${basePath}?qt=id`, credential.value),
             mcpEnterpriseRead(`/${enterpriseId}/issues?parent_id=${encodeURIComponent(issueId)}&page=1&per_page=100`, credential.value),
-            mcpEnterpriseRead(`${basePath}/link_issues?page=1&per_page=100`, credential.value),
-            mcpEnterpriseRead(`${basePath}/link_pull_request?page=1&per_page=100`, credential.value),
-            mcpEnterpriseRead(`${basePath}/attach_files`, credential.value),
-            mcpEnterpriseRead(`${basePath}/notes?page=1&per_page=100&direction=desc`, credential.value),
-            mcpEnterpriseRead(`${basePath}/operate_logs?limit=100`, credential.value),
           ])
           if (detail.status === 'rejected') throw detail.reason
           if (children.status === 'rejected') throw children.reason
@@ -1177,11 +1202,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             detail: detail.value,
             children: childRecords,
             childrenCount: childTotalCount,
-            relatedIssues: relatedIssues.status === 'fulfilled' ? relatedIssues.value : null,
-            pullRequests: pullRequests.status === 'fulfilled' ? pullRequests.value : null,
-            attachments: attachments.status === 'fulfilled' ? attachments.value : null,
-            notes: notes.status === 'fulfilled' ? notes.value : null,
-            operationLogs: operationLogs.status === 'fulfilled' ? operationLogs.value : null,
             loadedAt: new Date().toISOString(),
             cached: false,
           })

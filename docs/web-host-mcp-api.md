@@ -27,7 +27,8 @@ const api = createWorkbenchApi()
 | `listIssueTypeStates(enterpriseId, issueTypeId, options)` | `GET /enterprises/{enterpriseId}/issue-states?issue_type_id=...` | `GET /{enterprise_id}/issue_types/{issue_type_id}/issue_states` |
 | `getUserInfo()` | `GET /user` | `GET /users` (相对于 MCP 企业 API 基址 `https://api.gitee.com/enterprises`，完整路径为 `/enterprises/users`) |
 | `listEnterpriseMembers(enterpriseId, options)` | `GET /enterprises/{enterpriseId}/members` | `GET /{enterprise_id}/members` |
-| `getWorkItemDetail(enterpriseId, workItemId)` | `GET /enterprises/{enterpriseId}/issues/{workItemId}/detail` | 工作项详情、子项、关联工作项、关联 PR、附件、评论和操作日志读取接口 |
+| `getWorkItemDetail(enterpriseId, workItemId)` | `GET /enterprises/{enterpriseId}/issues/{workItemId}/detail` | 工作项核心详情和子项读取接口 |
+| `getWorkItemDetailSection(enterpriseId, workItemId, section)` | `GET /enterprises/{enterpriseId}/issues/{workItemId}/detail/{section}` | 按需读取关联工作项、关联 PR、附件、评论或操作日志 |
 
 返回对象会保留 Gitee 原始数据结构并加 `cached: false`：`{ issues }`、`{ types }`、`{ states }`、`{ user }` 或 `{ members }`。列表通常是 `{ total_count, data }` 分页对象。类型记录带 `category`；单条工作项内的 `issue_type` 模型带 `id`、`title`。
 
@@ -66,9 +67,12 @@ const states = statesResult.states as { data: Array<{ id: number; title: string 
 
 ```ts
 const detail = await api.getWorkItemDetail(11, 44)
+const notes = await api.getWorkItemDetailSection(11, 44, 'notes')
 ```
 
-该按需接口通过 MCP Token 并行读取工作项详情、子工作项、关联工作项、关联代码评审、附件、评论及操作日志。子工作项通过企业工作项列表的 `parent_id` 查询参数读取，并在响应的 `children` 和 `childrenCount` 字段返回。详情或子工作项读取失败时 Host 返回错误；其余关联列表分别读取，单个关联接口失败时对应字段为 `null`。Gitee 当前 SDK 未定义工作项关联测试用例查询接口，界面会明确展示该接口不可用。
+`/detail` 通过 MCP Token 并行读取核心详情和子工作项，子工作项使用企业工作项列表的 `parent_id` 查询参数读取。响应包含 `detail`、`children`、`childrenCount` 和 `cached: false`。核心详情或子工作项读取失败时 Host 返回错误。
+
+按需区块接口的 `section` 可为 `related`、`reviews`、`attachments`、`notes` 或 `logs`。响应为 `{ section, data, cached: false }`，其中 `data` 保留对应 Gitee API 的原始响应。它们分别映射到工作项关联、关联代码评审、附件、评论和操作日志接口。无效的 `section` 返回 404。Gitee 当前 SDK 未定义工作项关联测试用例查询接口，界面会明确展示该接口不可用。
 
 ### 用户与企业成员
 

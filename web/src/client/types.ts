@@ -82,12 +82,19 @@ export interface WorkItemFilterData {
 export interface WorkItemDetailSnapshot {
   readonly workItemId: number | string
   readonly detail: Record<string, unknown>
+  readonly children: unknown
+  readonly childrenCount: number
   readonly relatedIssues: unknown
   readonly pullRequests: unknown
   readonly attachments: unknown
   readonly notes: unknown
   readonly operationLogs: unknown
+  readonly loadedSections: readonly WorkItemDetailSection[]
+  readonly loadingSections: readonly WorkItemDetailSection[]
+  readonly sectionErrors: Readonly<Partial<Record<WorkItemDetailSection, WorkbenchFailure>>>
 }
+
+export type WorkItemDetailSection = 'related' | 'reviews' | 'attachments' | 'notes' | 'logs'
 
 export interface ProjectDataSnapshot {
   readonly program: ProgramSummary

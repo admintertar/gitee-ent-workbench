@@ -740,27 +740,44 @@ describe('Gitee Enterprise workbench Host', () => {
         detail: { ident: string }
         children: Array<{ id: number; parent_id: number }>
         childrenCount: number
-        relatedIssues: { data: Array<{ id: number }> }
-        pullRequests: Array<{ id: number }>
-        attachments: Array<{ id: number }>
-        notes: { data: Array<{ id: number }> }
-        operationLogs: Array<{ id: number }>
       }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail`, { headers: { cookie: sessionCookie } })
       expect(workItemDetail.value).toMatchObject({
         detail: { ident: 'BUG-44' },
         children: [{ id: 45, parent_id: 44 }],
         childrenCount: 1,
-        relatedIssues: { data: [{ id: 46 }] },
-        pullRequests: [{ id: 47 }],
-        attachments: [{ id: 48 }],
-        notes: { data: [{ id: 49 }] },
-        operationLogs: [{ id: 50 }],
         cached: false,
       })
+      const initialDetailRequests = fixture.requests.filter(record =>
+        record.url.pathname === '/enterprises/11/issues/44'
+          || record.url.pathname === '/enterprises/11/issues' && record.url.searchParams.get('parent_id') === '44')
+      expect(initialDetailRequests).toHaveLength(2)
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issues/44' && record.url.searchParams.get('qt') === 'id')).toBe(true)
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issues'
         && record.url.searchParams.get('parent_id') === '44'
         && record.url.searchParams.get('per_page') === '100')).toBe(true)
+
+      const detailSections = [
+        { section: 'related', data: { total_count: 1, data: [{ id: 46, ident: 'TASK-46', title: 'Related issue' }] }, upstreamPath: '/enterprises/11/issues/44/link_issues' },
+        { section: 'reviews', data: [{ id: 47, title: 'Fix issue #44', html_url: 'https://gitee.com/example/pulls/47' }], upstreamPath: '/enterprises/11/issues/44/link_pull_request' },
+        { section: 'attachments', data: [{ id: 48, name: 'design.png', download_url: 'https://gitee.com/attach/design.png' }], upstreamPath: '/enterprises/11/issues/44/attach_files' },
+        { section: 'notes', data: { total_count: 1, data: [{ id: 49, content: 'Comment' }] }, upstreamPath: '/enterprises/11/issues/44/notes' },
+        { section: 'logs', data: [{ id: 50, content: 'Updated status' }], upstreamPath: '/enterprises/11/issues/44/operate_logs' },
+      ] as const
+      for (const { section, data, upstreamPath } of detailSections) {
+        const detailSection = await requestJson<{ section: string; data: unknown; cached: boolean }>(
+          `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail/${section}`,
+          { headers: { cookie: sessionCookie } },
+        )
+        expect(detailSection.response.status).toBe(200)
+        expect(detailSection.value).toEqual({ section, data, cached: false })
+        expect(fixture.requests.some(record => record.url.pathname === upstreamPath)).toBe(true)
+      }
+      const invalidDetailSection = await requestJson<{ error: { code: string } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail/tests`,
+        { headers: { cookie: sessionCookie } },
+      )
+      expect(invalidDetailSection.response.status).toBe(404)
+      expect(invalidDetailSection.value.error.code).toBe('not-found')
 
       const currentUser = await requestJson<{ user: { id: number } }>(
         `${fixture.origin}/gitee-ent-workbench/api/user`, { headers: { cookie: sessionCookie } },
