@@ -1,12 +1,25 @@
 import { execFileSync } from 'node:child_process'
 import { readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { transform } from '../../../dsh/node_modules/lightningcss/node/index.mjs'
-import { build, Rolldown } from '../../../dsh/node_modules/tsdown/dist/index.mjs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const packageDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const dshRoot = resolve(packageDirectory, '../dsh')
+const requireFromPackage = createRequire(resolve(packageDirectory, 'package.json'))
+const requireFromDsh = createRequire(resolve(dshRoot, 'package.json'))
+let tsdownPath
+try { tsdownPath = requireFromPackage.resolve('tsdown') }
+catch { tsdownPath = requireFromDsh.resolve('tsdown') }
+let lightningcss
+try { lightningcss = requireFromPackage('lightningcss') }
+catch { lightningcss = requireFromDsh('lightningcss') }
+const { build, Rolldown } = await import(pathToFileURL(tsdownPath).href)
+const { transform } = lightningcss
 
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const DSH_ROOT = resolve(PACKAGE_DIR, '../../dsh')
+const REPOSITORY_ROOT = resolve(PACKAGE_DIR, '..')
+const DSH_ROOT = resolve(REPOSITORY_ROOT, '../dsh')
 const TSC_BIN = resolve(DSH_ROOT, 'node_modules/typescript/bin/tsc')
 
 const PLATFORM_EXTERNALS = new Set([
@@ -36,28 +49,15 @@ const CSS_VIRTUAL_PREFIX = '\0gitee-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
 
 async function main() {
-  const manifest = JSON.parse(await readFile(resolve(PACKAGE_DIR, 'package.json'), 'utf8'))
+  const manifest = JSON.parse(await readFile(resolve(REPOSITORY_ROOT, 'package.json'), 'utf8'))
   const packageId = manifest.name
 
-  execFileSync(process.execPath, [TSC_BIN, '-b', resolve(PACKAGE_DIR, 'tsconfig.json')], {
-    cwd: PACKAGE_DIR,
-    stdio: 'inherit',
-  })
-
-  await build({
-    cwd: PACKAGE_DIR,
-    entry: { index: 'lib/types/index.js' },
-    outDir: 'lib',
-    format: ['esm'],
-    platform: 'node',
-    target: 'es2024',
-    fixedExtension: false,
-    dts: false,
-    clean: false,
-    deps: {
-      neverBundle: id => id.startsWith('@deepseek-ai/'),
-    },
-  })
+  if (process.env.GITEE_ENT_WORKBENCH_RUNTIME_BUILD !== '1') {
+    execFileSync(process.execPath, [TSC_BIN, '-b', resolve(PACKAGE_DIR, 'tsconfig.json')], {
+      cwd: PACKAGE_DIR,
+      stdio: 'inherit',
+    })
+  }
 
   const styles = new Map()
   const styleMarker = '/*__dshChunkStyles_gitee_workbench__*/'
@@ -69,6 +69,8 @@ async function main() {
     format: ['cjs'],
     platform: 'browser',
     target: 'es2024',
+    // Runtime packaging uses installed dependencies without the development checkout's TS paths.
+    tsconfig: false,
     fixedExtension: false,
     dts: false,
     clean: false,

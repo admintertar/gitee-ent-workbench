@@ -227,7 +227,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('gitee-ent-workbench-web', () => {
+describe('gitee-ent-workbench', () => {
   it('keeps work-item scrolling inside the sidebar workspaces slot', () => {
     expect(sidebarCss).toContain('data-gitee-workbench-sidebar')
   })
@@ -1463,7 +1463,7 @@ describe('gitee-ent-workbench-web', () => {
     })
 
     expect(registered).toHaveLength(1)
-    expect(registered[0]!.id).toBe('gitee-ent-workbench-web')
+    expect(registered[0]!.id).toBe('gitee-ent-workbench')
     const meta = registered[0]!.meta?.() as { stylesheets?: Record<string, { text: () => string }> } | undefined
     expect(Object.keys(meta?.stylesheets ?? {})).toEqual(
       expect.arrayContaining([

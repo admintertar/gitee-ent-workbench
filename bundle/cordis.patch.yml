@@ -1,0 +1,9 @@
+# Gitee Enterprise workbench bundle. The package exports both Host and Web Client faces.
+- insert:
+    - id: gitee-ent-workbench
+      name: gitee-ent-workbench
+      config:
+        oauthClientId: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_ID || ''
+        oauthClientSecret: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_SECRET || ''
+        desktopOAuthClientId: !!js process.env.GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_ID || ''
+        desktopOAuthClientSecret: !!js process.env.GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_SECRET || ''

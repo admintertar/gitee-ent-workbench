@@ -100,7 +100,7 @@ function createBridge(ctx: Context): WorkbenchBridge {
 export function apply(ctx: Context): void {
   ctx.effect(
     () => ctx.locale.register(NS, { zh, en }),
-    'gitee-ent-workbench-web: dictionaries',
+    'gitee-ent-workbench: dictionaries',
   )
 
   const bridge = createBridge(ctx)
@@ -125,14 +125,14 @@ export function apply(ctx: Context): void {
         },
       }] : []
     },
-  }), 'gitee-ent-workbench-web: fork work-item session')
+  }), 'gitee-ent-workbench: fork work-item session')
   ctx.effect(() => {
     const disposers = Object.values(WORK_ITEM_SESSION_SCOPE_SLOTS).map(name => ctx.slots.inject(name, function* () {
       yield ctx.slots.register({ name }, WorkItemSessionScope)
     }))
     return () => { for (const dispose of disposers) dispose() }
-  }, 'gitee-ent-workbench-web: work-item session scopes')
-  ctx.effect(() => () => store.dispose(), 'gitee-ent-workbench-web: store')
+  }, 'gitee-ent-workbench: work-item session scopes')
+  ctx.effect(() => () => store.dispose(), 'gitee-ent-workbench: store')
   void store.bootstrap()
 
   ctx.slots.inject('main', () => {

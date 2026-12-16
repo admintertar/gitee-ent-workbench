@@ -1,5 +1,5 @@
 # DSH Web profile overrides for the Gitee Enterprise workbench.
-# The profile already inserts the Gitee Host and Web plugins.
+# The profile enables the gitee-ent-workbench bundle.
 - id: ui-settings-account
   disabled: true
 

@@ -1,5 +1,5 @@
 {
-  "name": "gitee-ent-workbench-web",
+  "name": "gitee-ent-workbench-web-source",
   "version": "0.1.0",
   "description": "Gitee Enterprise project workbench Web UI plugin for DSH",
   "private": true,

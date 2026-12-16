@@ -14,7 +14,7 @@ import z from '@deepseek-ai/schemastery'
 import { workItemSessionDomain, workItemSessionKey, workItemSessionSummarySchema } from './work-item-sessions.ts'
 
 /** Cordis function-plugin name. */
-export const name = 'gitee-ent-workbench-host'
+export const name = 'gitee-ent-workbench'
 /** Host services used by the routes and Gitee MCP Server registration. */
 export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'systemPrompt', 'connection.authentication']
 
