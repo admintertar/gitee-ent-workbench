@@ -11,9 +11,9 @@
 
 该仓库依赖 DSH 0.3.0-rc.2 的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
 
-## Desktop OAuth
+## 统一 OAuth 回调
 
-Desktop 使用系统浏览器授权，通过 Host loopback 回调接收结果。Gitee OAuth 应用登记回调地址 127.0.0.1:17878/gitee-ent-workbench/oauth/callback。Desktop 可以通过 desktopOAuthClientId、desktopOAuthClientSecret 和 desktopOAuthCallbackPort 配置桌面授权应用和端口。Web profile 按 WebServer 地址生成回调 URL。
+Web 和 Desktop 使用同一个本机回调地址 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 在开始本机授权时按需监听该端口，Web 授权完成后返回 Web 工作台，Desktop 授权完成后通过 `dsh://open` 返回桌面端。两端若同时运行并同时发起本机 OAuth，会争用该端口，需先完成一端授权。可通过 `desktopOAuthClientId`、`desktopOAuthClientSecret` 和 `desktopOAuthCallbackPort` 配置桌面授权应用；调整回调端口时，Web 和 Desktop profile 必须使用相同值。
 
 组合包只有一个安装项。DSH Desktop 初始化后，可在仓库目录运行 `dsh plugin --profile desktop add .` 进行本地安装；从 Git 分支安装时把 `.` 换成对应的 Git URL。
 
@@ -43,4 +43,4 @@ node scripts/build.mjs
 )
 ~~~
 
-Web OAuth 应用登记回调地址 `http://127.0.0.1:8787/gitee-ent-workbench/oauth/callback`。根目录 `cordis.patch.yml` 提供本地 Web profile 覆盖，组合包配置位于 `bundle/cordis.patch.yml`。
+本机 Web 与 Desktop 共用上述回调地址。根目录 `cordis.patch.yml` 提供本地 Web profile 覆盖，组合包配置位于 `bundle/cordis.patch.yml`。

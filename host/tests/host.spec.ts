@@ -22,6 +22,7 @@ interface CredentialFixture {
 interface HostFixture {
   readonly context: Context
   readonly origin: string
+  readonly callbackOrigin: string
   readonly desktopCookie: string | undefined
   readonly bindings: Map<string, unknown>
   readonly requests: RequestRecord[]
@@ -89,6 +90,8 @@ async function boot(
   desktop = false,
 ): Promise<HostFixture> {
   const context = new Context()
+  const callbackPort = hostConfig.desktopOAuthCallbackPort ?? (20_000 + randomBytes(2).readUInt16BE(0) % 30_000)
+  const resolvedHostConfig = { desktopOAuthCallbackPort: callbackPort, ...hostConfig }
   const requests: RequestRecord[] = []
   const managerEntries = new Map<string, Record<string, unknown>>()
   const promptContexts = new Map<string, { readonly text: (context: { readonly agent?: { readonly session: { readonly id: string } } }) => string }>()
@@ -287,14 +290,14 @@ async function boot(
   else process.env.ELECTRON_RUN_AS_NODE = electronRunAsNode
   if (desktop) process.argv[1] = '/opt/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js'
   try {
-    await context.plugin(Host, hostConfig).await()
+    await context.plugin(Host, resolvedHostConfig).await()
   } finally {
     if (previousElectronRunAsNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE
     else process.env.ELECTRON_RUN_AS_NODE = previousElectronRunAsNode
     if (previousArgv === undefined) delete process.argv[1]
     else process.argv[1] = previousArgv
   }
-  return { context, origin: context.webServer.getOrigin(), desktopCookie, bindings, requests, managerEntries, promptContexts, access, credentials, upstream }
+  return { context, origin: context.webServer.getOrigin(), callbackOrigin: `http://127.0.0.1:${String(callbackPort)}`, desktopCookie, bindings, requests, managerEntries, promptContexts, access, credentials, upstream }
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<{ readonly response: Response; readonly value: T }> {
@@ -312,19 +315,17 @@ async function authorize(fixture: HostFixture): Promise<string> {
     },
   )
   expect(start.response.status).toBe(200)
-  expect(start.value.redirectUri).toBe(`${fixture.origin}/gitee-ent-workbench/oauth/callback`)
+  expect(start.value.redirectUri).toBe(`${fixture.callbackOrigin}/gitee-ent-workbench/oauth/callback`)
   const state = new URL(start.value.authorizationUrl).searchParams.get('state')
   expect(state).toBeTruthy()
-  const stateCookie = start.response.headers.get('set-cookie')?.split(';', 1)[0]
-  expect(stateCookie).toContain('gitee_ent_workbench_oauth_state=')
+  expect(start.response.headers.get('set-cookie')).toBeNull()
 
-  const callback = await localFetch(`${fixture.origin}/gitee-ent-workbench/oauth/callback?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
-    headers: { cookie: stateCookie! },
+  const callback = await localFetch(`${fixture.callbackOrigin}/gitee-ent-workbench/oauth/callback?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
     redirect: 'manual',
   })
   expect(callback.status).toBe(200)
   expect(callback.headers.get('content-type')).toContain('text/html')
-  expect(await callback.text()).toContain('/?gitee-ent-workbench=oauth-success')
+  expect(await callback.text()).toContain(`${fixture.origin}/?gitee-ent-workbench=oauth-success`)
   const sessionCookie = callback.headers.getSetCookie().find(cookie => cookie.startsWith('gitee_ent_workbench_session='))
   expect(sessionCookie).toBeTruthy()
   return sessionCookie!.split(';', 1)[0]!
@@ -791,7 +792,7 @@ describe('Gitee Enterprise workbench Host', () => {
         oauthClientId: null,
         oauthSecretConfigured: false,
         desktop: false,
-        oauthRedirectUri: `${fixture.origin}/gitee-ent-workbench/oauth/callback`,
+        oauthRedirectUri: `${fixture.callbackOrigin}/gitee-ent-workbench/oauth/callback`,
         oauthResult: null,
       })
       expect(status.response.headers.get('cache-control')).toBe('no-store')
@@ -813,7 +814,7 @@ describe('Gitee Enterprise workbench Host', () => {
         oauthClientId: null,
         oauthSecretConfigured: false,
         desktop: false,
-        oauthRedirectUri: `${fixture.origin}/gitee-ent-workbench/oauth/callback`,
+        oauthRedirectUri: `${fixture.callbackOrigin}/gitee-ent-workbench/oauth/callback`,
         oauthResult: null,
       })
 
@@ -1160,7 +1161,7 @@ describe('Gitee Enterprise workbench Host', () => {
       oauthClientId: null,
       oauthSecretConfigured: false,
       desktop: false,
-      oauthRedirectUri: `${restartedHost.origin}/gitee-ent-workbench/oauth/callback`,
+      oauthRedirectUri: `${restartedHost.callbackOrigin}/gitee-ent-workbench/oauth/callback`,
       oauthResult: null,
     })
     expect(restartedHost.credentials.values.has(sessionCredential)).toBe(false)
@@ -1192,6 +1193,11 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(state).toBeTruthy()
       expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(start.value.redirectUri)
       expect(authorizationUrl.searchParams.get('client_id')).toBe('desktop-client-fixture')
+      const wrongStateResponse = await localFetch(
+        `${start.value.redirectUri}?state=wrong&code=oauth-code-fixture`,
+        { redirect: 'manual' },
+      )
+      expect(await wrongStateResponse.text()).toContain('dsh://open')
 
       const callback = await localFetch(`${start.value.redirectUri}?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
         redirect: 'manual',
@@ -1235,10 +1241,9 @@ describe('Gitee Enterprise workbench Host', () => {
       )
       expect(enterprises.value.enterprises).toEqual([{ id: 11, name: 'Example Enterprise' }])
 
-      const replay = await localFetch(`${start.value.redirectUri}?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
+      await expect(localFetch(`${start.value.redirectUri}?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
         redirect: 'manual',
-      })
-      expect(await replay.text()).toContain('dsh://open')
+      })).rejects.toThrow()
       expect(fixture.requests.filter(record => record.url.pathname === '/oauth/token')).toHaveLength(1)
       const afterReplay = await requestJson<{ connected: boolean; oauthResult: string }>(
         `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
@@ -1249,11 +1254,6 @@ describe('Gitee Enterprise workbench Host', () => {
         { headers: { cookie: 'gitee_ent_workbench_session=desktop' } },
       )
       expect(browserCookieProbe.value.connected).toBe(false)
-      const wrongStateResponse = await localFetch(
-        `${start.value.redirectUri}?state=wrong&code=oauth-code-fixture`,
-        { redirect: 'manual' },
-      )
-      expect(await wrongStateResponse.text()).toContain('dsh://open')
       const afterWrongState = await requestJson<{ connected: boolean; oauthResult: string }>(
         `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
       )

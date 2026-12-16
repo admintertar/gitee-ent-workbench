@@ -28,7 +28,7 @@ OAuth 授权、选择企业、配置 MCP 企业令牌/选择企业项目、绑�
 ### 授权与选择项目
 
 1. 用户点击授权按钮后，页面调用 `POST /gitee-ent-workbench/api/oauth/start` 并跳转到返回的 Gitee 授权地址。
-2. 普通 Web 中，Gitee 返回 `/gitee-ent-workbench/oauth/callback`。Host 校验一次性 OAuth state 和 HttpOnly state Cookie，兑换 OAuth Token、建立工作台会话，并以 HttpOnly Cookie 维持会话。DSH Desktop 中，授权在系统浏览器进行，Host 在 `127.0.0.1:17878` 提供专用回调监听器，以 Host 内存中的一次性 state 校验回调并兑换 OAuth Token。桌面凭证留在 Host 凭证服务中。回调落地页使用 `dsh://open` 唤回桌面端，桌面页面通过已认证的 DSH Host API 轮询授权状态。桌面端 Gitee OAuth 应用需登记 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`，普通 Web 的登记地址仍按实际 WebServer origin 生成。
+2. 本机 Web 和 DSH Desktop 都使用 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 按需启动共享回调监听器，以内存中的一次性 state 区分授权流程并兑换 OAuth Token。Web 回调完成后返回 Web 工作台，Desktop 回调落地页使用 `dsh://open` 唤回桌面端，桌面页面通过已认证的 DSH Host API 轮询授权状态。两端同时发起本机 OAuth 会争用共享回调端口。远程 Web profile 仍按其 WebServer origin 生成回调地址。
 3. 页面重新执行启动检查。有最近项目时继续恢复；首次使用时读取企业列表，由用户选择企业。
 4. 选择企业后，若 MCP 企业令牌尚未配置，页面提示用户在 Gitee 企业 MCP 页面创建或复制令牌，再粘贴保存。页面通过同源 `POST /gitee-ent-workbench/api/mcp-credential` 交给 Host。Host 保存到本机凭证服务，响应只包含配置状态。
 5. 页面使用企业 ID 读取项目列表，用户选择需要打开的业务项目。
@@ -102,13 +102,13 @@ Host 为项目详情、关联仓库、项目概览统计和项目工作项提供
 
 上表接口由 Host 提供。Desktop 环境下，状态接口额外返回 `desktop`、`oauthRedirectUri` 和 `oauthResult`，用于展示固定 loopback 回调地址并让工作台在系统浏览器授权期间轮询结果。Web 自行调用 DSH Workspace 与会话客户端，保存最近项目、本地目录与 Workspace 绑定，并启动带工作项上下文的 DSH 会话。Host 不需要重复保存这些客户端状态。
 
-Web OAuth callback 是匿名路由，只接受允许的 Host、可信导航来源及有效的 state Cookie 和进行中的一次性授权流程。Desktop callback 绑定到专用 loopback listener，只接受 `GET` 导航，并校验登记回调 URI、未过期的一次性 state 和授权流程。Desktop 会话只由 DSH Desktop Provider 认证出的同一 owner Peer 读取。JSON API 除 callback 外要求 owner Peer，写操作拒绝与 DSH Web origin 不匹配的 `Origin`。MCP 企业令牌只由 Host 传给 Gitee API 或 MCP Server，不出现在接口响应中。
+统一 OAuth callback 是匿名路由，只接受允许的 Host、可信导航来源及进行中的一次性授权流程。远程 Web 授权使用 HttpOnly state Cookie；本机 loopback 回调使用 Host 内存中的一次性 state 校验。Desktop 会话只由 DSH Desktop Provider 认证出的同一 owner Peer 读取。JSON API 除 callback 外要求 owner Peer，写操作拒绝与 DSH Web origin 不匹配的 `Origin`。MCP 企业令牌只由 Host 传给 Gitee API 或 MCP Server，不出现在接口响应中。
 
-## Desktop OAuth 回调端口
+## 统一 OAuth 回调端口
 
-DSH Desktop 默认 Host 端口为动态分配值，因此桌面 OAuth 不使用 Desktop 主 WebServer origin 作为 Gitee redirect URI。Host 默认绑定 `127.0.0.1:17878`；可通过 Host 插件配置 `desktopOAuthCallbackPort` 调整，端口需在 1024 至 65535 之间。若端口被占用，桌面 OAuth 启动会显示回调端口不可用，不会启动外部授权。
+DSH Desktop 默认 Host 端口为动态分配值，因此本机 OAuth 使用独立的共享回调端口。Host 默认绑定 `127.0.0.1:17878`，本机 Web 和 Desktop 共用该端口。可通过 Host 插件配置 `desktopOAuthCallbackPort` 调整，端口需在 1024 至 65535 之间，修改时必须在 Web 与 Desktop profile 配置相同值。若端口被占用，授权启动会显示统一回调地址不可用，不会启动外部授权。
 
-桌面回调地址默认是 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。桌面端优先使用 Host 配置 `desktopOAuthClientId` 与 `desktopOAuthClientSecret`，未设置时回退至 `oauthClientId` 与 `oauthClientSecret`。OAuth Client Secret 仅由 Host 使用。
+统一回调地址默认是 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。桌面端优先使用 Host 配置 `desktopOAuthClientId` 与 `desktopOAuthClientSecret`，未设置时回退至 `oauthClientId` 与 `oauthClientSecret`。OAuth Client Secret 仅由 Host 使用。
 
 ## MCP Server 接入
 

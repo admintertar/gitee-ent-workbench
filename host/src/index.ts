@@ -28,7 +28,7 @@ export interface Config {
   readonly desktopOAuthClientId: string
   /** Optional Gitee OAuth Client Secret registered for the Desktop loopback callback. */
   readonly desktopOAuthClientSecret: string
-  /** Fixed loopback port used by the Desktop system-browser OAuth callback. */
+  /** Fixed loopback port shared by local Web and Desktop OAuth callbacks. */
   readonly desktopOAuthCallbackPort: number
 }
 
@@ -72,6 +72,7 @@ interface OAuthFlow {
   readonly clientId: string
   readonly clientSecret: string
   readonly redirectUri: string
+  readonly returnOrigin: string
   readonly expiresAt: number
   readonly desktop: boolean
 }
@@ -239,6 +240,33 @@ function trustedCallbackRequest(request: IncomingMessage, origin: string, protoc
   return true
 }
 
+/** Local Web profiles and Desktop share this callback origin. */
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    return new Set(['localhost', '127.0.0.1', '::1']).has(new URL(origin).hostname.replace(/^\[|\]$/g, '').toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+/** Normalize local Web return URLs to the same host that owns the callback cookies. */
+function normalizeLoopbackOrigin(origin: string): string {
+  const url = new URL(origin)
+  if (isLoopbackOrigin(origin)) url.hostname = '127.0.0.1'
+  return url.origin
+}
+
+/** The WebServer itself can serve the shared callback when it owns the callback port. */
+function webServerOwnsSharedCallback(origin: string, sharedCallbackOrigin: string): boolean {
+  try {
+    return isLoopbackOrigin(origin)
+      && new URL(origin).protocol === 'http:'
+      && normalizeLoopbackOrigin(origin) === sharedCallbackOrigin
+  } catch {
+    return false
+  }
+}
+
 function setCookie(response: ServerResponse, name: string, value: string, path: string, maxAge: number, secure: boolean): void {
   response.setHeader('Set-Cookie', `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${String(Math.floor(maxAge / 1000))}${secure ? '; Secure' : ''}`)
 }
@@ -258,12 +286,13 @@ function sendCallbackLanding(
   location: '/?gitee-ent-workbench=oauth-success' | '/?gitee-ent-workbench=oauth-failed',
   cookies: string[] = [],
   desktop = false,
+  webOrigin = '',
 ): void {
   // Commit a local Web document instead of an HTTP 303 redirect so its follow-up
   // navigation starts with `Sec-Fetch-Site: same-origin` rather than retaining
   // `cross-site` across the gitee.com redirect chain.
   const succeeded = location.endsWith('oauth-success')
-  const destination = desktop ? DESKTOP_COMPLETE_URI : location
+  const destination = desktop ? DESKTOP_COMPLETE_URI : new URL(location, webOrigin).toString()
   const navigation = desktop ? '' : `<meta http-equiv="refresh" content="0;url=${destination}">`
   const returnLink = desktop ? '点击返回 DSH 桌面端' : '如果未自动跳转请点击此处'
   const title = desktop
@@ -599,9 +628,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let desktopOAuthResult: 'success' | 'failed' | undefined
   const desktopHost = process.env.ELECTRON_RUN_AS_NODE === '1'
     && /dsh-desktop-host[\\/]lib[\\/]index\.js$/u.test(process.argv[1] ?? '')
-  const desktopCallbackOrigin = `http://127.0.0.1:${String(config.desktopOAuthCallbackPort)}`
-  let desktopCallbackServer: Server | undefined
-  let desktopCallbackServerStart: Promise<void> | undefined
+  const sharedCallbackOrigin = `http://127.0.0.1:${String(config.desktopOAuthCallbackPort)}`
+  let sharedCallbackServer: Server | undefined
+  let sharedCallbackServerStart: Promise<void> | undefined
+  let sharedCallbackServerStop: Promise<void> | undefined
+  let activeCallbackRequests = 0
   const secureCookie = ctx.webServer.protocol === 'https:'
   let sessionPersistence = Promise.resolve()
 
@@ -684,6 +715,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }
     }
     if (sessionsChanged) void persistSessions().catch(() => {})
+    void closeSharedCallbackServerIfIdle().catch(() => {})
   }, 60_000)
   cleanupTimer.unref()
   ctx.effect(() => () => clearInterval(cleanupTimer), 'gitee-ent-workbench: expired state cleanup')
@@ -754,29 +786,28 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return undefined
   }
 
-  const callback = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+  const callback = async (request: IncomingMessage, response: ServerResponse, callbackOrigin = ctx.webServer.getOrigin()): Promise<void> => {
     if (request.method !== 'GET') {
       sendMethodNotAllowed(response, 'GET')
       return
     }
-    const origin = desktopHost && request.headers.host === new URL(desktopCallbackOrigin).host
-      ? desktopCallbackOrigin
-      : ctx.webServer.getOrigin()
-    const desktopCallback = desktopHost && request.headers.host === new URL(desktopCallbackOrigin).host
-    const requestUrl = new URL(String(request.url), origin)
+    const requestUrl = new URL(String(request.url), callbackOrigin)
     const state = requestUrl.searchParams.get('state') ?? ''
     const cookieState = parseCookies(request.headers.cookie)[STATE_COOKIE] ?? ''
     const flow = flows.get(state)
-    const clearState = clearCookie(STATE_COOKIE, CALLBACK_PATH, secureCookie)
+    const callbackDesktop = flow?.desktop === true || (desktopHost && callbackOrigin === sharedCallbackOrigin)
+    const callbackIsSecure = flow === undefined
+      ? secureCookie
+      : new URL(flow.redirectUri).protocol === 'https:'
+    const clearState = clearCookie(STATE_COOKIE, CALLBACK_PATH, callbackIsSecure)
 
-    const callbackUri = new URL(CALLBACK_PATH, origin).toString()
+    const callbackUri = new URL(CALLBACK_PATH, callbackOrigin).toString()
     const validState = flow !== undefined && flow.redirectUri === callbackUri
-      && flow.desktop === desktopCallback && flow.expiresAt > Date.now() && safeEqual(state, flow.state)
-      && (flow.desktop || (Boolean(cookieState) && safeEqual(state, cookieState)))
+      && flow.expiresAt > Date.now() && safeEqual(state, flow.state)
+      && (flow.desktop || callbackOrigin === sharedCallbackOrigin || (Boolean(cookieState) && safeEqual(state, cookieState)))
     if (!validState) {
-      if (flow !== undefined && flow.desktop === desktopCallback) flows.delete(state)
       if (flow?.desktop && flow.expiresAt > Date.now() && desktopOAuthResult !== 'success') desktopOAuthResult = 'failed'
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', desktopCallback ? [] : [clearState], desktopCallback)
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', callbackDesktop ? [] : [clearState], callbackDesktop, flow?.returnOrigin ?? ctx.webServer.getOrigin())
       return
     }
     flows.delete(state)
@@ -784,7 +815,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const code = requestUrl.searchParams.get('code')
     if (!code || code.length > 4096 || requestUrl.searchParams.has('error')) {
       if (flow.desktop) desktopOAuthResult = 'failed'
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop)
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop, flow.returnOrigin)
       return
     }
 
@@ -806,35 +837,41 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (flow.desktop) desktopOAuthResult = 'success'
       sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-success', flow.desktop ? [] : [
         clearState,
-        `${SESSION_COOKIE}=${sessionId}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(Math.floor(grant.expiresInMs / 1000))}${secureCookie ? '; Secure' : ''}`,
-      ], flow.desktop)
+        `${SESSION_COOKIE}=${sessionId}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(Math.floor(grant.expiresInMs / 1000))}${new URL(flow.returnOrigin).protocol === 'https:' ? '; Secure' : ''}`,
+      ], flow.desktop, flow.returnOrigin)
     } catch {
       if (flow.desktop) desktopOAuthResult = 'failed'
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop)
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop, flow.returnOrigin)
     }
   }
 
-  const ensureDesktopCallbackServer = async (): Promise<void> => {
-    if (!desktopHost || desktopCallbackServer?.listening) return
-    if (desktopCallbackServerStart !== undefined) return desktopCallbackServerStart
+  const ensureSharedCallbackServer = async (): Promise<void> => {
+    if (webServerOwnsSharedCallback(ctx.webServer.getOrigin(), sharedCallbackOrigin)) return
+    await sharedCallbackServerStop
+    if (sharedCallbackServer?.listening) return
+    if (sharedCallbackServerStart !== undefined) return sharedCallbackServerStart
     const server = createServer((request, response) => {
-      const pathname = new URL(request.url ?? '/', desktopCallbackOrigin).pathname
+      const pathname = new URL(request.url ?? '/', sharedCallbackOrigin).pathname
       if (pathname !== CALLBACK_PATH) {
         response.writeHead(404, { 'Cache-Control': 'no-store' })
         response.end()
         return
       }
-      if (request.method !== 'GET' || !trustedCallbackRequest(request, desktopCallbackOrigin, 'http:')) {
+      if (request.method !== 'GET' || !trustedCallbackRequest(request, sharedCallbackOrigin, 'http:')) {
         response.writeHead(403, { 'Cache-Control': 'no-store' })
         response.end('forbidden')
         return
       }
-      void callback(request, response).catch(() => {
+      activeCallbackRequests += 1
+      void callback(request, response, sharedCallbackOrigin).catch(() => {
         if (response.headersSent) response.destroy()
         else { response.writeHead(500, { 'Cache-Control': 'no-store' }); response.end('callback failed') }
+      }).finally(() => {
+        activeCallbackRequests -= 1
+        void closeSharedCallbackServerIfIdle().catch(() => {})
       })
     })
-    desktopCallbackServer = server
+    sharedCallbackServer = server
     const starting = new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(config.desktopOAuthCallbackPort, '127.0.0.1', () => {
@@ -842,22 +879,36 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         resolve()
       })
     })
-    desktopCallbackServerStart = starting
+    sharedCallbackServerStart = starting
     try { await starting }
     catch (error) {
-      if (desktopCallbackServer === server) desktopCallbackServer = undefined
+      if (sharedCallbackServer === server) sharedCallbackServer = undefined
       throw error
     } finally {
-      if (desktopCallbackServerStart === starting) desktopCallbackServerStart = undefined
+      if (sharedCallbackServerStart === starting) sharedCallbackServerStart = undefined
     }
   }
 
+  const closeSharedCallbackServerIfIdle = async (): Promise<void> => {
+    const sharedRedirectUri = new URL(CALLBACK_PATH, sharedCallbackOrigin).toString()
+    if (activeCallbackRequests > 0 || Array.from(flows.values()).some(flow => flow.redirectUri === sharedRedirectUri && flow.expiresAt > Date.now())) return
+    const server = sharedCallbackServer
+    if (server === undefined || !server.listening) return
+    sharedCallbackServer = undefined
+    const stopping = new Promise<void>((resolve, reject) => {
+      server.close(error => { if (error === undefined) resolve(); else reject(error) })
+    })
+    sharedCallbackServerStop = stopping
+    try { await stopping }
+    finally { if (sharedCallbackServerStop === stopping) sharedCallbackServerStop = undefined }
+  }
+
   ctx.effect(() => async () => {
-    const server = desktopCallbackServer
-    desktopCallbackServer = undefined
-    if (server === undefined) return
-    await desktopCallbackServerStart?.catch(() => {})
-    if (!server.listening) return
+    const server = sharedCallbackServer
+    sharedCallbackServer = undefined
+    await sharedCallbackServerStart?.catch(() => {})
+    await sharedCallbackServerStop?.catch(() => {})
+    if (server === undefined || !server.listening) return
     await new Promise<void>((resolve, reject) => {
       server.close(error => { if (error === undefined) resolve(); else reject(error) })
       server.closeAllConnections()
@@ -881,19 +932,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       await next()
       return
     }
-    if (!trustedCallbackRequest(request, origin, ctx.webServer.protocol)) {
+    const callbackOrigin = request.headers.host === new URL(sharedCallbackOrigin).host
+      ? sharedCallbackOrigin
+      : origin
+    if (!trustedCallbackRequest(request, callbackOrigin, new URL(callbackOrigin).protocol as 'http:' | 'https:')) {
       response.writeHead(403, { 'Cache-Control': 'no-store' })
       response.end('forbidden')
       return
     }
-    await callback(request, response)
+    await callback(request, response, callbackOrigin)
   }), `gitee-ent-workbench: navigation ${CALLBACK_PATH}`)
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     auth: 'anonymous',
     path: CALLBACK_PATH,
-    handler: callback,
+    handler: (request, response) => {
+      const callbackOrigin = request.headers.host === new URL(sharedCallbackOrigin).host
+        ? sharedCallbackOrigin
+        : ctx.webServer.getOrigin()
+      void callback(request, response, callbackOrigin)
+    },
   }), `gitee-ent-workbench: GET ${CALLBACK_PATH}`)
 
   ctx.effect(() => ctx.webServer.register({
@@ -1076,9 +1135,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             oauthSecretConfigured: Boolean(presetClientSecret),
             ...(isDesktopOwner ? {
               desktop: true,
-              oauthRedirectUri: new URL(CALLBACK_PATH, desktopCallbackOrigin).toString(),
+              oauthRedirectUri: new URL(CALLBACK_PATH, sharedCallbackOrigin).toString(),
               oauthResult: desktopOAuthResult ?? null,
-            } : { desktop: false, oauthRedirectUri: new URL(CALLBACK_PATH, origin).toString(), oauthResult: null }),
+            } : {
+              desktop: false,
+              oauthRedirectUri: new URL(CALLBACK_PATH, isLoopbackOrigin(origin) ? sharedCallbackOrigin : origin).toString(),
+              oauthResult: null,
+            }),
           })
           return
         }
@@ -1107,15 +1170,24 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
           const state = randomBytes(32).toString('base64url')
           const desktop = isDesktopRequest(request, peer)
-          if (desktop) {
-            try { await ensureDesktopCallbackServer() }
+          const sharedLoopbackCallback = desktop || isLoopbackOrigin(origin)
+          if (sharedLoopbackCallback) {
+            try { await ensureSharedCallbackServer() }
             catch {
-              sendError(response, 503, 'desktop-oauth-callback-unavailable', '桌面端 OAuth 回调端口不可用，请关闭占用该端口的程序后重试。')
+              sendError(response, 503, 'oauth-callback-unavailable', '统一 OAuth 回调地址不可用，请确认该端口未被占用后重试。')
               return
             }
           }
-          const redirectUri = new URL(CALLBACK_PATH, desktop ? desktopCallbackOrigin : origin).toString()
-          flows.set(state, { state, clientId, clientSecret, redirectUri, expiresAt: Date.now() + FLOW_TTL_MS, desktop })
+          const redirectUri = new URL(CALLBACK_PATH, sharedLoopbackCallback ? sharedCallbackOrigin : origin).toString()
+          flows.set(state, {
+            state,
+            clientId,
+            clientSecret,
+            redirectUri,
+            returnOrigin: sharedLoopbackCallback ? normalizeLoopbackOrigin(origin) : origin,
+            expiresAt: Date.now() + FLOW_TTL_MS,
+            desktop,
+          })
           if (desktop) desktopOAuthResult = undefined
           const authorizationUrl = new URL('/oauth/authorize', GITEE_BASE)
           authorizationUrl.searchParams.set('client_id', clientId)
@@ -1123,7 +1195,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           authorizationUrl.searchParams.set('response_type', 'code')
           authorizationUrl.searchParams.set('scope', OAUTH_SCOPE)
           authorizationUrl.searchParams.set('state', state)
-          if (!desktop) setCookie(response, STATE_COOKIE, state, CALLBACK_PATH, FLOW_TTL_MS, secureCookie)
+          if (!sharedLoopbackCallback) setCookie(response, STATE_COOKIE, state, CALLBACK_PATH, FLOW_TTL_MS, secureCookie)
           sendJson(response, 200, { authorizationUrl: authorizationUrl.toString(), redirectUri, desktop })
           return
         }
