@@ -65,7 +65,16 @@
 .detailField dd { overflow-wrap: anywhere; margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 20px; }
 .descriptionSection { margin-top: 64px; }
 .descriptionSection h3 { margin: 0 0 18px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }
-.descriptionSection p { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.descriptionMarkdown { min-width: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; }
+.descriptionMarkdown > :first-child { margin-top: 0; }
+.descriptionMarkdown > :last-child { margin-bottom: 0; }
+.descriptionMarkdown img { max-width: 100%; height: auto; }
+.descriptionMarkdown pre { max-width: 100%; overflow: auto; }
+.descriptionMarkdown code { overflow-wrap: anywhere; }
+.descriptionMarkdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.descriptionMarkdown th, .descriptionMarkdown td { padding: 6px 10px; border: 1px solid var(--dsw-alias-border-l2); }
+.descriptionMarkdown blockquote { margin-left: 0; padding-left: 14px; border-left: 3px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
+.descriptionMarkdown a { color: var(--dsw-alias-link); }
 .detailEmpty { display: grid; flex: 1; place-items: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
 .detailSectionError { display: flex; flex: 1; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: var(--dsw-alias-state-error-primary); font-size: 13px; text-align: center; }
 .detailRecords { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 1px; overflow-y: auto; margin: 0; padding: 8px 24px 196px; list-style: none; box-sizing: border-box; }

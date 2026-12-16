@@ -9,6 +9,7 @@ import type { WorkItemCategory, WorkItemDetailSection } from './types.ts'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import { WORK_ITEM_SESSION_SCOPE_SLOTS } from './WorkItemSessionScope.tsx'
+import { WorkItemDescription } from './WorkItemDescription.tsx'
 import css from './GiteeWorkItemsPage.module.css'
 
 interface WorkItemsInjected extends WorkbenchSlotInjected {
@@ -445,7 +446,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                 </dl>
                 <section className={css.descriptionSection}>
                   <h3>{t('workItemDescription')}</h3>
-                  <p>{detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim() || t('workItemNoDescription')}</p>
+                  <WorkItemDescription value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim() || t('workItemNoDescription')} />
                 </section>
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>

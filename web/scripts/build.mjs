@@ -95,6 +95,19 @@ async function main() {
     },
     plugins: [
       {
+        name: 'gitee-markdown-browser-runtime',
+        resolveId(source, importer) {
+          const browserModules = {
+            '#minpath': 'minpath.browser.js',
+            '#minproc': 'minproc.browser.js',
+            '#minurl': 'minurl.browser.js',
+          }
+          const browserModule = browserModules[source]
+          if (browserModule === undefined || importer === undefined) return null
+          return resolve(dirname(importer), browserModule)
+        },
+      },
+      {
         name: 'gitee-css-modules',
         resolveId(source, importer) {
           if (!source.endsWith('.module.css')) return null
