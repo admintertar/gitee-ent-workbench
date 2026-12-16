@@ -620,6 +620,35 @@ describe('gitee-ent-workbench-web', () => {
     expect(sectionRequest).toHaveBeenCalledOnce()
   })
 
+  it('shows the root-level Gitee description when the issue list has no description', async () => {
+    const detail = { description: '这里是测试工作项的正文，用来测试我们的插件的信息' }
+    const { store, bridge } = await createComposerStore({
+      listIssues: async () => ({
+        issues: [{
+          id: 45, ident: 'TASK-45', title: 'Detail body regression', description: '',
+          category: 'task', typeLabel: '任务', stateName: '进行中', labels: [], raw: {},
+        }],
+        page: 1, perPage: 20, hasMore: false, loadedAt: '', cached: false,
+      }),
+      getWorkItemDetail: async () => ({ detail, children: [], childrenCount: 0 }),
+    })
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    const body = detail.description?.trim() || detail.body
+    expect(await panel.findByText(body!)).toBeTruthy()
+    expect(panel.queryByText(zh.workItemNoDescription)).toBeNull()
+    store.dispose()
+  })
+
   it('does not start the previous item composer after an external work-item selection change', async ({ onTestFinished }) => {
     const { store, bridge, createBinding } = await createComposerStore()
     onTestFinished(() => store.dispose())

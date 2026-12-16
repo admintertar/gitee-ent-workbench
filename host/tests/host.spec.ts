@@ -194,7 +194,7 @@ async function boot(
       return jsonResponse({ total_count: 1, data: [{ id: 44, issue_type: { id: 114, title: '缺陷' } }] })
     }
     if (url.pathname === '/enterprises/11/issues/44') {
-      return jsonResponse({ id: 44, ident: 'BUG-44', title: 'Example issue detail' })
+      return jsonResponse({ id: 44, ident: 'BUG-44', title: 'Example issue detail', description: 'Detailed issue body' })
     }
     if (url.pathname === '/enterprises/11/issues/44/link_issues') return jsonResponse({ total_count: 1, data: [{ id: 46, ident: 'TASK-46', title: 'Related issue' }] })
     if (url.pathname === '/enterprises/11/issues/44/link_pull_request') return jsonResponse([{ id: 47, title: 'Fix issue #44', html_url: 'https://gitee.com/example/pulls/47' }])
@@ -737,12 +737,12 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(fixture.requests.some(record => record.url.pathname === '/enterprises/11/issue_types/114/issue_states')).toBe(true)
 
       const workItemDetail = await requestJson<{
-        detail: { ident: string }
+        detail: { ident: string; description: string }
         children: Array<{ id: number; parent_id: number }>
         childrenCount: number
       }>(`${fixture.origin}/gitee-ent-workbench/api/enterprises/11/issues/44/detail`, { headers: { cookie: sessionCookie } })
       expect(workItemDetail.value).toMatchObject({
-        detail: { ident: 'BUG-44' },
+        detail: { ident: 'BUG-44', description: 'Detailed issue body' },
         children: [{ id: 45, parent_id: 44 }],
         childrenCount: 1,
         cached: false,
