@@ -25,6 +25,9 @@
 .filter { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; }
 .filterButton { width: 100%; min-width: 0; justify-content: space-between; gap: 8px; font-size: 13px; text-align: left; }
 .filterValue { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.filterDataStatus, .filterDataError { display: flex; align-items: center; justify-content: center; gap: 10px; margin: -4px 0 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.filterDataError { color: var(--dsw-alias-state-error-primary); }
+.filterDataError button { flex: none; }
 .listScroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0 2px 8px; list-style: none; color: var(--dsw-alias-label-primary); }
 .list > li { min-width: 0; }
@@ -64,6 +67,7 @@
 .descriptionSection h3 { margin: 0 0 18px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }
 .descriptionSection p { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detailEmpty { display: grid; flex: 1; place-items: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
+.detailSectionError { display: flex; flex: 1; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: var(--dsw-alias-state-error-primary); font-size: 13px; text-align: center; }
 .detailRecords { display: flex; flex: 1; flex-direction: column; align-items: stretch; gap: 1px; overflow-y: auto; margin: 0; padding: 8px 24px 196px; list-style: none; box-sizing: border-box; }
 .detailRecords li { display: flex; min-height: 58px; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .detailRecords li > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
@@ -88,6 +92,8 @@
 .linkedSessionMeta { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px 14px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .linkedSessionMeta > span { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 .composerError { margin: 8px 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
+.composerLoading { margin: 12px 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; text-align: center; }
+.startComposer { position: absolute; right: 32px; bottom: 20px; left: 32px; pointer-events: auto; }
 .linkedSessionList { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 180px; box-sizing: border-box; scrollbar-width: none; }
 .linkedSessionList::-webkit-scrollbar { display: none; }
 .detailComposer { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 180px; box-sizing: border-box; padding: 0 32px; overflow: visible; background: transparent; pointer-events: none; }
@@ -109,6 +115,7 @@
   .detailContent { padding: 22px 20px 0; }
   .activitySection { margin-right: -20px; margin-left: -20px; padding-right: 20px; padding-left: 20px; }
   .detailComposer { padding-right: 20px; padding-left: 20px; }
+  .startComposer { right: 20px; left: 20px; }
   .detailGrid { grid-template-columns: 1fr; }
   .detailField { grid-template-columns: minmax(112px, 0.8fr) minmax(0, 1.2fr); }
   .descriptionSection { margin-top: 40px; }

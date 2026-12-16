@@ -109,12 +109,8 @@ export interface WorkbenchApiClient {
     detail: unknown
     children: unknown
     childrenCount: number
-    relatedIssues: unknown
-    pullRequests: unknown
-    attachments: unknown
-    notes: unknown
-    operationLogs: unknown
   }>
+  getWorkItemDetailSection(enterpriseId: number, workItemId: number | string, section: 'related' | 'reviews' | 'attachments' | 'notes' | 'logs'): Promise<unknown>
   getOrCreateWorkItemSession(input: {
     enterpriseId: number
     programId: number
@@ -266,6 +262,12 @@ export function createWorkbenchApi(): WorkbenchApiClient {
     getWorkItemDetail: (enterpriseId, workItemId) => requestJson(
       `/enterprises/${enterpriseId}/issues/${encodeURIComponent(String(workItemId))}/detail`,
     ),
+    getWorkItemDetailSection: async (enterpriseId, workItemId, section) => {
+      const result = await requestJson<{ section: string; data: unknown }>(
+        `/enterprises/${enterpriseId}/issues/${encodeURIComponent(String(workItemId))}/detail/${section}`,
+      )
+      return result.data
+    },
     getOrCreateWorkItemSession: input => requestJson('/work-item-session', {
       method: 'POST',
       body: JSON.stringify(input),
