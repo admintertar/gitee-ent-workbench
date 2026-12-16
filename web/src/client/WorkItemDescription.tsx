@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, CSSProperties } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { unified } from 'unified'
@@ -65,24 +65,83 @@ const markdownComponents: Components = {
   },
 }
 
-export function WorkItemDescription({ value, imageLabel, descriptionLabel, emptyLabel, closeLabel }: {
+const MIN_PREVIEW_SCALE = 0.25
+const MAX_PREVIEW_SCALE = 4
+const PREVIEW_SCALE_STEP = 0.25
+
+export function WorkItemDescription({
+  value,
+  imageLabel,
+  descriptionLabel,
+  emptyLabel,
+  closeLabel,
+  previousLabel,
+  nextLabel,
+  zoomOutLabel,
+  zoomInLabel,
+  rotateLabel,
+  resetLabel,
+}: {
   readonly value: string
   readonly imageLabel: string
   readonly descriptionLabel: string
   readonly emptyLabel: string
   readonly closeLabel: string
+  readonly previousLabel: string
+  readonly nextLabel: string
+  readonly zoomOutLabel: string
+  readonly zoomInLabel: string
+  readonly rotateLabel: string
+  readonly resetLabel: string
 }) {
   const { text, images } = useMemo(() => extractImages(value), [value])
-  const [preview, setPreview] = useState<MarkdownImage>()
+  const [previewIndex, setPreviewIndex] = useState<number>()
+  const [scale, setScale] = useState(1)
+  const [rotation, setRotation] = useState(0)
+  const preview = previewIndex === undefined ? undefined : images[previewIndex]
+
+  const openPreview = (index: number) => {
+    setPreviewIndex(index)
+    setScale(1)
+    setRotation(0)
+  }
+
+  const closePreview = () => { setPreviewIndex(undefined) }
+
+  const navigatePreview = (index: number) => {
+    if (index < 0 || index >= images.length) return
+    setPreviewIndex(index)
+    setScale(1)
+    setRotation(0)
+  }
+
+  const zoom = (change: number) => {
+    setScale(current => Math.min(MAX_PREVIEW_SCALE, Math.max(MIN_PREVIEW_SCALE, current + change)))
+  }
 
   useEffect(() => {
-    if (preview === undefined) return
+    if (previewIndex === undefined) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPreview(undefined)
+      if (event.key === 'Escape') closePreview()
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        navigatePreview(previewIndex - 1)
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        navigatePreview(previewIndex + 1)
+      }
+      if (event.key === '+' || event.key === '=') zoom(PREVIEW_SCALE_STEP)
+      if (event.key === '-') zoom(-PREVIEW_SCALE_STEP)
+      if (event.key.toLowerCase() === 'r') setRotation(current => (current + 90) % 360)
+      if (event.key === '0') {
+        setScale(1)
+        setRotation(0)
+      }
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [preview])
+  }, [images.length, previewIndex])
 
   return <>
     {images.length > 0 ? <section className={css.descriptionImages} aria-label={imageLabel}>
@@ -90,7 +149,7 @@ export function WorkItemDescription({ value, imageLabel, descriptionLabel, empty
       <div className={css.descriptionImageList}>
         {images.map((image, index) => <button key={image.url + '-' + index} type="button"
           className={css.descriptionImageButton} aria-label={image.alt || imageLabel}
-          onClick={() => { setPreview(image) }}>
+          onClick={() => { openPreview(index) }}>
           <img src={image.url} alt={image.alt} loading="lazy" />
         </button>)}
       </div>
@@ -102,11 +161,30 @@ export function WorkItemDescription({ value, imageLabel, descriptionLabel, empty
           : images.length === 0 ? <p>{emptyLabel}</p> : null}
       </div>
     </section>
-    {preview !== undefined ? <div className={css.imagePreview} role="dialog" aria-modal="true" aria-label={preview.alt || imageLabel}
-      onClick={() => { setPreview(undefined) }}>
+    {preview !== undefined && previewIndex !== undefined ? <div className={css.imagePreview} role="dialog" aria-modal="true" aria-label={preview.alt || imageLabel}
+      onClick={closePreview}>
       <button type="button" className={css.imagePreviewClose} aria-label={closeLabel}
-        onClick={() => { setPreview(undefined) }}>×</button>
-      <img src={preview.url} alt={preview.alt} onClick={event => { event.stopPropagation() }} />
+        onClick={closePreview}>×</button>
+      <div className={css.imagePreviewViewport} onClick={event => { event.stopPropagation() }}>
+        <img className={css.imagePreviewImage} src={preview.url} alt={preview.alt}
+          style={{ '--image-preview-scale': scale, '--image-preview-rotation': rotation + 'deg' } as CSSProperties} />
+      </div>
+      <div className={css.imagePreviewToolbar} onClick={event => { event.stopPropagation() }}>
+        <button type="button" title={previousLabel} aria-label={previousLabel} disabled={previewIndex === 0}
+          onClick={() => { navigatePreview(previewIndex - 1) }}>‹</button>
+        <button type="button" title={zoomOutLabel} aria-label={zoomOutLabel} disabled={scale <= MIN_PREVIEW_SCALE}
+          onClick={() => { zoom(-PREVIEW_SCALE_STEP) }}>−</button>
+        <output aria-label={imageLabel}>{previewIndex + 1} / {images.length}</output>
+        <output>{Math.round(scale * 100)}%</output>
+        <button type="button" title={zoomInLabel} aria-label={zoomInLabel} disabled={scale >= MAX_PREVIEW_SCALE}
+          onClick={() => { zoom(PREVIEW_SCALE_STEP) }}>+</button>
+        <button type="button" title={rotateLabel} aria-label={rotateLabel}
+          onClick={() => { setRotation(current => (current + 90) % 360) }}>↻</button>
+        <button type="button" title={resetLabel} aria-label={resetLabel} disabled={scale === 1 && rotation === 0}
+          onClick={() => { setScale(1); setRotation(0) }}>1:1</button>
+        <button type="button" title={nextLabel} aria-label={nextLabel} disabled={previewIndex === images.length - 1}
+          onClick={() => { navigatePreview(previewIndex + 1) }}>›</button>
+      </div>
     </div> : null}
   </>
 }

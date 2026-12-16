@@ -831,7 +831,7 @@ describe('gitee-ent-workbench-web', () => {
     store.dispose()
   })
 
-  it('extracts adjacent Gitee Markdown images and opens an image preview', async ({ onTestFinished }) => {
+  it('extracts adjacent Gitee Markdown images and provides image preview controls', async ({ onTestFinished }) => {
     const firstImage = 'https://foruda.gitee.com/images/1755598884677938572/69eddddc_16037135.png'
     const secondImage = 'https://foruda.gitee.com/images/1755598906483594261/678a020f_16037135.png'
     const description = '# Description\n\nHere is text before ![first](' + firstImage + ')![second](' + secondImage + ') and after\n\n**Bold text**\n\n| Screenshot |\n| --- |\n| ![table image](' + secondImage + ') |\n\n![unsafe](http://unsafe.example/image.png)\n\n    ![code](' + firstImage + ')'
@@ -867,10 +867,37 @@ describe('gitee-ent-workbench-web', () => {
     expect(panel.queryByText(/unsafe\.example/)).toBeNull()
     expect(panel.getByText('![code](' + firstImage + ')')).toBeTruthy()
 
-    fireEvent.click(imageField.getByRole('button', { name: 'first' }))
+    const thumbnails = imageField.getAllByRole('button')
+    fireEvent.click(thumbnails[0]!)
     const preview = within(screen.getByRole('dialog', { name: 'first' }))
     expect(preview.getByRole('img', { name: 'first' }).getAttribute('src')).toBe(firstImage)
-    fireEvent.click(preview.getByRole('button', { name: zh.workItemImagePreviewClose }))
+
+    const previous = preview.getByRole('button', { name: zh.workItemImagePrevious })
+    const next = preview.getByRole('button', { name: zh.workItemImageNext })
+    expect(previous.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(preview.getByRole('button', { name: zh.workItemImageZoomIn }))
+    expect(preview.getByText('125%')).toBeTruthy()
+    fireEvent.click(preview.getByRole('button', { name: zh.workItemImageRotate }))
+    expect(preview.getByRole('img', { name: 'first' }).getAttribute('style')).toContain('90deg')
+    fireEvent.click(next)
+    expect(preview.getByRole('img', { name: 'second' }).getAttribute('src')).toBe(secondImage)
+    expect(previous.hasAttribute('disabled')).toBe(false)
+    expect(preview.getByText('100%')).toBeTruthy()
+    expect(preview.getByRole('img', { name: 'second' }).getAttribute('style')).toContain('0deg')
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(preview.getByRole('img', { name: 'table image' }).getAttribute('src')).toBe(secondImage)
+    expect(preview.getByRole('button', { name: zh.workItemImageNext }).hasAttribute('disabled')).toBe(true)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(preview.getByRole('img', { name: 'table image' }).getAttribute('src')).toBe(secondImage)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    fireEvent.keyDown(window, { key: '+' })
+    expect(preview.getByText('125%')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'r' })
+    expect(preview.getByRole('img', { name: 'second' }).getAttribute('style')).toContain('90deg')
+    fireEvent.keyDown(window, { key: '0' })
+    expect(preview.getByText('100%')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

@@ -67,12 +67,17 @@
 .detailImageField { grid-column: 1 / -1; }
 .detailImageField dd { min-width: 0; }
 .descriptionImages { min-width: 0; }
-.descriptionImages h3 { margin: 0 0 10px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }
-.descriptionImageList { display: flex; max-height: min(24vh, 180px); gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 2px; }
-.descriptionImageButton { display: grid; min-width: 0; min-height: 0; flex: 0 0 auto; place-items: center; overflow: hidden; padding: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-surface-primary); cursor: zoom-in; }
-.descriptionImageButton img { display: block; width: auto; max-width: min(100%, 360px); height: auto; max-height: min(24vh, 180px); object-fit: contain; }
+.descriptionImages h3 { margin: 0 0 6px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }
+.descriptionImageList { display: flex; height: 76px; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 2px; }
+.descriptionImageButton { display: grid; width: 112px; min-width: 0; height: 72px; min-height: 0; flex: 0 0 auto; place-items: center; overflow: hidden; padding: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-surface-primary); cursor: zoom-in; }
+.descriptionImageButton img { display: block; max-width: 108px; max-height: 68px; object-fit: contain; }
 .imagePreview { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 40px; background: rgb(0 0 0 / 82%); cursor: zoom-out; }
-.imagePreview > img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; cursor: default; }
+.imagePreviewViewport { display: grid; width: 100%; height: 100%; place-items: center; overflow: auto; cursor: default; }
+.imagePreviewImage { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform: scale(var(--image-preview-scale)) rotate(var(--image-preview-rotation)); cursor: default; }
+.imagePreviewToolbar { position: absolute; right: 50%; bottom: 24px; display: flex; align-items: center; gap: 8px; transform: translateX(50%); padding: 8px 12px; border: 1px solid rgb(255 255 255 / 24%); border-radius: 999px; background: rgb(0 0 0 / 72%); color: white; }
+.imagePreviewToolbar button { min-width: 36px; height: 32px; border: 0; border-radius: 16px; background: rgb(255 255 255 / 14%); color: inherit; font: inherit; cursor: pointer; }
+.imagePreviewToolbar button:disabled { opacity: 0.4; cursor: default; }
+.imagePreviewToolbar output { min-width: 48px; text-align: center; font-size: 12px; }
 .imagePreviewClose { position: absolute; top: 20px; right: 24px; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid rgb(255 255 255 / 40%); border-radius: 50%; background: rgb(0 0 0 / 40%); color: white; font-size: 24px; cursor: pointer; }
 .descriptionText { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; margin-top: 18px; }
 .descriptionText h3 { flex: none; margin: 0 0 8px; color: var(--dsw-alias-label-secondary); font-size: 14px; font-weight: 600; }

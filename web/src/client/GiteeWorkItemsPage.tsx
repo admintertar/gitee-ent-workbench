@@ -436,6 +436,9 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                   <WorkItemDescription imageLabel={t('workItemImages')}
                     descriptionLabel={t('workItemDescription')}
                     emptyLabel={t('workItemNoDescription')} closeLabel={t('workItemImagePreviewClose')}
+                    previousLabel={t('workItemImagePrevious')} nextLabel={t('workItemImageNext')}
+                    zoomOutLabel={t('workItemImageZoomOut')} zoomInLabel={t('workItemImageZoomIn')}
+                    rotateLabel={t('workItemImageRotate')} resetLabel={t('workItemImageReset')}
                     value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim()} />
                 </div>
                 <section className={css.activitySection}>
