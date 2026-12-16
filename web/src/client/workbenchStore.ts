@@ -108,6 +108,8 @@ export interface WorkbenchSnapshot {
   readonly mcpTokenConfigured: boolean
   readonly oauthClientIdHint: string | undefined
   readonly oauthSecretConfigured: boolean
+  readonly desktopHost: boolean
+  readonly oauthRedirectUri: string | undefined
   readonly oauthNotice: 'success' | 'failed' | undefined
   readonly persisted: PersistedWorkbenchState
   readonly enterprises: readonly EnterpriseSummary[]
@@ -172,6 +174,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     mcpTokenConfigured: false,
     oauthClientIdHint: undefined,
     oauthSecretConfigured: false,
+    desktopHost: false,
+    oauthRedirectUri: undefined,
     oauthNotice: consumeOAuthQueryNotice(),
     persisted: loadPersistedState(),
     enterprises: [],
@@ -225,8 +229,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   const pendingForkBindings = new Map<SessionId, Promise<void>>()
   const boundForkSessions = new Set<SessionId>()
   let disposed = false
+  let bootstrapRevision = 0
   let settingsOpener: ((sectionId?: string) => void) | undefined
   let refreshTimer: number | undefined
+  let oauthPollTimer: number | undefined
   let issueQueryRevision = 0
   let initialPanelSyncComplete = false
   const filterDataByProjectKey = new Map<string, WorkItemFilterData>()
@@ -442,6 +448,44 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       window.clearInterval(refreshTimer)
       refreshTimer = undefined
     }
+  }
+
+  const stopOAuthPoll = (): void => {
+    if (oauthPollTimer !== undefined && typeof window !== 'undefined') {
+      window.clearInterval(oauthPollTimer)
+      oauthPollTimer = undefined
+    }
+  }
+
+  const pollOAuthStatus = (): void => {
+    stopOAuthPoll()
+    if (disposed || typeof window === 'undefined') return
+    const expiresAt = Date.now() + 10 * 60_000
+    oauthPollTimer = window.setInterval(() => {
+      if (disposed) return
+      if (Date.now() >= expiresAt) {
+        stopOAuthPoll()
+        patchState({ error: {
+          status: 408,
+          code: 'oauth-flow-expired',
+          message: '授权流程已超时，请重新尝试。',
+          kind: 'network',
+        }, busyAction: null })
+        return
+      }
+      void bridge.api.getStatus().then(status => {
+        if (disposed) return
+        if (status.oauthResult === 'failed') {
+          stopOAuthPoll()
+          patchState({ oauthNotice: 'failed', busyAction: null })
+          return
+        }
+        if (!status.connected) return
+        stopOAuthPoll()
+        patchState({ oauthNotice: 'success' })
+        void bootstrap()
+      }).catch(() => undefined)
+    }, 1000)
   }
 
   const startAutoRefresh = (): void => {
@@ -708,16 +752,19 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   }
 
   const bootstrap = async (): Promise<void> => {
+    const revision = ++bootstrapRevision
     patchState({ phase: 'booting', error: undefined, recoveryError: undefined })
     syncFrameMode('booting')
     try {
       const status = await bridge.api.getStatus()
-      if (disposed) return
+      if (disposed || revision !== bootstrapRevision) return
       patchState({
         user: status.user,
         mcpTokenConfigured: status.mcpTokenConfigured,
         oauthClientIdHint: status.oauthClientId ?? undefined,
         oauthSecretConfigured: Boolean(status.oauthSecretConfigured),
+        desktopHost: Boolean(status.desktop),
+        oauthRedirectUri: status.oauthRedirectUri,
       })
 
       if (!status.connected) {
@@ -748,7 +795,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
       await loadEnterprisesList()
     } catch (err) {
-      if (disposed) return
+      if (disposed || revision !== bootstrapRevision) return
       const failure = toWorkbenchFailure(err)
       if (state.persisted.recentProject !== undefined) {
         patchState({ recoveryError: failure, phase: 'recovery-error' })
@@ -778,6 +825,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       if (disposed) return
       if (bridge.navigateExternal) bridge.navigateExternal(result.authorizationUrl)
       else window.location.assign(result.authorizationUrl)
+      if (result.desktop) pollOAuthStatus()
     } catch (err) {
       if (disposed) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })
@@ -1538,6 +1586,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       pendingWorkItemComposerBindings.clear()
       settingsOpener = undefined
       stopAutoRefresh()
+      stopOAuthPoll()
       listeners.clear()
     },
     /** Connect the native DSH settings section opener while the account launcher is mounted. */

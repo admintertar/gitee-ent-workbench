@@ -12,7 +12,9 @@
 - [`docs/pre-workbench-onboarding-design.md`](docs/pre-workbench-onboarding-design.md) 说明四步配置如何作为项目工作台之前的前置引导流程呈现。
 - [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
 
-该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏和设置面板。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置面板中的 Gitee 分区用于账号和企业令牌设置，配置会禁用 DeepSeek 账号登录，但保留其他原生设置分区及 API Key 模型配置。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+该仓库依赖 DSH `0.3.0-rc.2` 的插件接口。Web 插件保留 DSH 原生左侧栏和设置面板。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置面板中的 Gitee 分区用于账号和企业令牌设置，配置会禁用 DeepSeek 账号登录，但保留其他原生设置分区及 API Key 模型配置。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+
+DSH Desktop 支持通过其 Desktop Profile 安装和激活这两个插件。Desktop OAuth 使用系统浏览器和 Host loopback 回调。Gitee OAuth 应用需登记 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`；普通 Web 工作台按当前 WebServer origin 使用回调地址。Desktop Host 可通过 `desktopOAuthClientId` 与 `desktopOAuthClientSecret` 配置桌面端专用 OAuth 应用，回调端口可通过 `desktopOAuthCallbackPort` 修改。
 
 ## 本机启动
 

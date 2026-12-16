@@ -93,7 +93,7 @@ function SetupProgress({ activeStep, t }: { readonly activeStep: number; readonl
 
 export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const snap = useWorkbenchSnapshot(store)
-  const [clientId, setClientId] = useState(snap.persisted.oauthClientId ?? snap.oauthClientIdHint ?? '')
+  const [clientId, setClientId] = useState(snap.oauthClientIdHint ?? snap.persisted.oauthClientId ?? '')
   const [clientIdDirty, setClientIdDirty] = useState(false)
   const [clientSecret, setClientSecret] = useState('')
   const [mcpToken, setMcpToken] = useState('')
@@ -108,11 +108,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const [browseOpen, setBrowseOpen] = useState(false)
 
   useEffect(() => {
-    if (clientIdDirty || clientId) return
-    const nextClientId = snap.persisted.oauthClientId ?? snap.oauthClientIdHint
-    if (nextClientId) {
-      setClientId(nextClientId)
-    }
+    const nextClientId = snap.oauthClientIdHint ?? snap.persisted.oauthClientId
+    if (clientIdDirty || !nextClientId || nextClientId === clientId) return
+    setClientId(nextClientId)
   }, [clientIdDirty, clientId, snap.persisted.oauthClientId, snap.oauthClientIdHint])
 
   useEffect(() => {
@@ -126,9 +124,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     }
   }, [snap.phase, snap.selectedEnterprise?.id, snap.pendingProgram?.id, snap.persisted.bindings])
 
-  const callbackUrl = typeof window !== 'undefined'
+  const callbackUrl = snap.oauthRedirectUri ?? (typeof window !== 'undefined'
     ? `${window.location.origin}${OAUTH_CALLBACK_PATH}`
-    : OAUTH_CALLBACK_PATH
+    : OAUTH_CALLBACK_PATH)
   const { copied: callbackCopied, onCopy: copyCallback } = useClipboardCopy(callbackUrl)
   const activeStep = currentSetupStep(snap.phase, snap.recoveryError?.kind)
 
