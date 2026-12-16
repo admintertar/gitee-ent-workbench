@@ -194,7 +194,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const listRef = useRef<HTMLDivElement>(null)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
-  const [composerRequested, setComposerRequested] = useState(false)
   const [composerSession, setComposerSession] = useState<{
     readonly workItemId: number | string
     readonly reference: SessionReference
@@ -212,7 +211,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
   const workItemId = selectedItem?.id
-  const [composerTargetId, setComposerTargetId] = useState<string>()
   const detailed = snap.workItemDetail?.workItemId !== undefined
     && String(snap.workItemDetail.workItemId) === String(snap.selectedWorkItemId)
     ? snap.workItemDetail.detail
@@ -230,7 +228,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   useEffect(() => {
     setComposerSession(undefined)
     setComposerError(undefined)
-    if (workItemId === undefined || !composerRequested || composerTargetId !== String(workItemId)) return
+    if (workItemId === undefined) return
     const draft = new AbortController()
     let alive = true
     let release = () => draft.abort()
@@ -262,7 +260,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
           bridge.selectPanel(null)
           if (alive) {
             setComposerSession(undefined)
-            setComposerRequested(false)
           }
         }).catch(error => {
           showError(error)
@@ -302,14 +299,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       alive = false
       release()
     }
-  }, [bridge, composerGeneration, composerRequested, composerTargetId, workItemId, store, t])
-
-  useEffect(() => {
-    if (composerTargetId !== undefined && composerTargetId !== String(workItemId)) {
-      setComposerTargetId(undefined)
-      setComposerRequested(false)
-    }
-  }, [composerTargetId, workItemId])
+  }, [bridge, composerGeneration, workItemId, store, t])
 
   const activeDetailSection: WorkItemDetailSection | undefined = detailTab === 'related' ? 'related'
     : detailTab === 'reviews' ? 'reviews'
@@ -375,8 +365,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
         {issues.length === 0 ? <li className={css.empty}>{isLoading ? t('searchingWorkItems') : t('workItemsEmpty')}</li> : issues.map(item => (
           <li key={item.id}>
             <button type="button" className={`${css.item} ${String(item.id) === String(snap.selectedWorkItemId) ? css.itemSelected : ''}`} onClick={() => {
-              setComposerTargetId(undefined)
-              setComposerRequested(false)
               setComposerError(undefined)
               store.setSelectedWorkItemId(item.id)
               setDetailTab('details')
@@ -409,7 +397,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       </div>
       {selectedItem ? <Portal><>
         <button type="button" className={css.detailBackdrop} aria-label={t('workItemCloseDetails')}
-          onClick={() => { setComposerTargetId(undefined); setComposerRequested(false); store.setSelectedWorkItemId(undefined) }} />
+          onClick={() => { store.setSelectedWorkItemId(undefined) }} />
         <aside className={css.detailPanel} aria-label={t('workItemDetails')}>
           <header className={css.detailHeader}>
             <div className={css.detailHeading}>
@@ -417,7 +405,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
               <p>{detailString(detailed, 'author', 'name', 'login') ?? selectedItem.authorName ?? ''}{t('workItemCreatedAt')} {formatDate(detailString(detailed, 'created_at') ?? selectedItem.createdAt)}{(detailString(detailed, 'updated_at') ?? selectedItem.updatedAt) ? ` · ${t('workItemUpdatedAt')} ${formatDate(detailString(detailed, 'updated_at') ?? selectedItem.updatedAt)}` : ''}</p>
             </div>
             <Button variant="ghost" className={css.closeDetails} aria-label={t('workItemCloseDetails')}
-              onClick={() => { setComposerTargetId(undefined); setComposerRequested(false); store.setSelectedWorkItemId(undefined) }}>
+              onClick={() => { store.setSelectedWorkItemId(undefined) }}>
               <IconCloseOutlineRegular size={16} />
             </Button>
           </header>
@@ -504,11 +492,11 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
               disabled={bindingPending} onClick={() => { void composerSession.onSent() }}>
               {t('workItemSessionRetryBinding')}
             </Button> : null}
-            {(!composerRequested || composerError !== undefined) && composerSession?.workItemId !== selectedItem.id ? <Button variant="outline"
-              className={css.startComposer} onClick={() => { setComposerError(undefined); setComposerTargetId(String(workItemId)); setComposerRequested(true); setComposerGeneration(value => value + 1) }}>
-              {t('workItemPrepareSession')}
+            {composerError && composerSession?.workItemId !== selectedItem.id ? <Button variant="outline"
+              className={css.startComposer} onClick={() => { setComposerError(undefined); setComposerGeneration(value => value + 1) }}>
+              {t('recoveryRetry')}
             </Button> : null}
-            {composerRequested && composerSession === undefined && composerError === undefined
+            {composerSession === undefined && composerError === undefined
               ? <p className={css.composerLoading}>{t('workItemSessionStarting')}</p> : null}
             {composerSession?.workItemId === selectedItem.id ? <SessionProvider session={composerSession.reference}>
               {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: composerSession.onSent })

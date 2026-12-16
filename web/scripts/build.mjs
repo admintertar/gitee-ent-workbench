@@ -22,6 +22,7 @@ const PLATFORM_EXTERNALS = new Set([
   '@deepseek-ai/dsh-client-ui-primitives',
   '@deepseek-ai/dsh-client-ui-dockkit',
 ])
+const PLATFORM_EXTERNAL_REQUIRE = /require\([`\"]([^`\"]+)[`\"]\)/g
 
 function stripClientSuffix(specifier) {
   return specifier.endsWith('/client') ? specifier.slice(0, -'/client'.length) : specifier
@@ -171,6 +172,14 @@ async function main() {
       footer: `return module.exports; }${styleMarker} });`,
     },
   })
+
+  const clientBundle = await readFile(resolve(PACKAGE_DIR, 'lib/client.js'), 'utf8')
+  const unregisteredDependencies = [...clientBundle.matchAll(PLATFORM_EXTERNAL_REQUIRE)]
+    .map(([, specifier]) => specifier)
+    .filter(specifier => !isPlatformExternal(specifier))
+  if (unregisteredDependencies.length > 0) {
+    throw new Error(`build: client bundle contains non-platform requires without module-table factories: ${[...new Set(unregisteredDependencies)].join(', ')}`)
+  }
 
   await rm(resolve(PACKAGE_DIR, 'lib/client.d.ts'), { force: true }).catch(() => {})
 }

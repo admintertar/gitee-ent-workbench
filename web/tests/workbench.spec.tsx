@@ -639,7 +639,6 @@ describe('gitee-ent-workbench-web', () => {
     render(<GiteeTasksPage {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
     const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
     fireEvent.click(await panel.findByRole('button', { name: 'Send prompt' }))
     fireEvent.click(panel.getByRole('button', { name: 'Send prompt' }))
     await vi.waitFor(() => { expect(activationAttempts).toBe(1) })
@@ -702,7 +701,6 @@ describe('gitee-ent-workbench-web', () => {
     render(<GiteeTasksPage {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
     const firstPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(firstPanel.getByRole('button', { name: zh.workItemPrepareSession }))
     await firstPanel.findByRole('button', { name: 'Send prompt' })
     setInputPhase('sending', 'session-new' as SessionId)
     fireEvent.click(firstPanel.getByRole('button', { name: zh.workItemCloseDetails }))
@@ -710,7 +708,6 @@ describe('gitee-ent-workbench-web', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /TASK-46/ }))
     const secondPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(secondPanel.getByRole('button', { name: zh.workItemPrepareSession }))
     await vi.advanceTimersByTimeAsync(10_000)
     await secondPanel.findByRole('button', { name: 'Send prompt' })
     expect(release).not.toHaveBeenCalled()
@@ -729,13 +726,12 @@ describe('gitee-ent-workbench-web', () => {
     fireEvent.click(secondPanel.getByRole('button', { name: zh.workItemCloseDetails }))
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
     const thirdPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(thirdPanel.getByRole('button', { name: zh.workItemPrepareSession }))
     await thirdPanel.findByRole('button', { name: 'Send prompt' })
     expect(bridge.connectWorkspace).toHaveBeenCalledTimes(2)
     expect(createSession).toHaveBeenCalledOnce()
   })
 
-  it('creates a composer only when requested and releases the unsent draft on close', async ({ onTestFinished }) => {
+  it('pre-binds a composer when details open and releases the unsent draft on close', async ({ onTestFinished }) => {
     const { store, bridge, release, createBinding, discardDraft } = await createComposerStore()
     onTestFinished(() => store.dispose())
     vi.mocked(bridge.createWorkspace).mockClear()
@@ -753,12 +749,9 @@ describe('gitee-ent-workbench-web', () => {
       renderFactorySlot: name => name === 'conversation.content' ? <button>Send prompt</button> : null,
     } as Parameters<typeof GiteeTasksPage>[0]
     render(<GiteeTasksPage {...props} />)
-    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
-    expect(bridge.createWorkspace).not.toHaveBeenCalled()
-    expect(bridge.connectWorkspace).not.toHaveBeenCalled()
     expect(createBinding).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
     const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
     await waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
     expect(bridge.createWorkspace).toHaveBeenCalledOnce()
     expect(bridge.connectWorkspace).toHaveBeenCalledOnce()
@@ -795,8 +788,8 @@ describe('gitee-ent-workbench-web', () => {
     await waitFor(() => { expect(store.getSnapshot().workItemDetailLoading).toBe(false) })
     expect(detailRequest).toHaveBeenCalledOnce()
     expect(sectionRequest).not.toHaveBeenCalled()
-    expect(bridge.createWorkspace).not.toHaveBeenCalled()
-    expect(bridge.connectWorkspace).not.toHaveBeenCalled()
+    expect(bridge.createWorkspace).toHaveBeenCalledOnce()
+    expect(bridge.connectWorkspace).toHaveBeenCalledOnce()
 
     const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
     fireEvent.click(panel.getByRole('button', { name: zh.workItemTabRelated }))
@@ -885,7 +878,6 @@ describe('gitee-ent-workbench-web', () => {
     render(<GiteeTasksPage {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
     const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
-    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
     await waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
 
     act(() => { store.setSelectedWorkItemId(46) })
