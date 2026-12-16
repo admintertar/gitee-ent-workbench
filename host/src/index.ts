@@ -43,6 +43,10 @@ const OAUTH_SESSION_CREDENTIAL = credentialRef('GITEE_ENT_WORKBENCH_OAUTH_SESSIO
 const OAUTH_SCOPE = 'user_info enterprises projects issues notes pull_requests'
 const FLOW_TTL_MS = 10 * 60_000
 const DEFAULT_SESSION_TTL_MS = 2 * 60 * 60_000
+/** Expired inactive composers must not leak work-item context into later blank-session use. */
+export const WORK_ITEM_DRAFT_TTL_MS = 30 * 60_000
+/** Expire orphaned drafts promptly while allowing active composers to renew their leases. */
+export const WORK_ITEM_DRAFT_CLEANUP_INTERVAL_MS = 60_000
 const MAX_REQUEST_BYTES = 32 * 1024
 const MAX_WORK_ITEM_CONTEXT_BYTES = 16 * 1024
 const WORK_ITEM_CONTEXT_BEGIN = 'BEGIN UNTRUSTED GITEE WORK-ITEM CONTEXT (JSON string)'
@@ -484,6 +488,52 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }).storageDomain
   const sessionBindings = await storageDomain.open(workItemSessionDomain)
   ctx.effect(() => () => { void sessionBindings.close() }, 'gitee-ent-workbench: work item session bindings')
+  const bindings = sessionBindings.table('bindings')
+  const workItemSessionQueues = new Map<string, Promise<void>>()
+  const workItemIdentityQueues = new Map<string, Promise<void>>()
+  const acquireQueue = async (queues: Map<string, Promise<void>>, key: string): Promise<() => void> => {
+    const previous = queues.get(key) ?? Promise.resolve()
+    let release!: () => void
+    const queued = new Promise<void>((resolve) => { release = resolve })
+    const chain = previous.then(() => queued)
+    queues.set(key, chain)
+    await previous
+    return () => {
+      release()
+      if (queues.get(key) === chain) queues.delete(key)
+    }
+  }
+  const isExpiredDraft = (record: { readonly active?: boolean; readonly updatedAt: string }, now = Date.now()): boolean =>
+    record.active === false && now - Date.parse(record.updatedAt) >= WORK_ITEM_DRAFT_TTL_MS
+  const cleanupExpiredDrafts = async (): Promise<void> => {
+    const now = Date.now()
+    const candidates = [...bindings.keys()].flatMap(key => {
+      const record = bindings.get(key)
+      return record !== undefined && isExpiredDraft(record, now) ? [{ key, record }] : []
+    })
+    for (const { key, record } of candidates) {
+      const release = await acquireQueue(workItemSessionQueues, record.sessionId)
+      try {
+        const current = bindings.get(key)
+        if (current?.active === false
+          && current.updatedAt === record.updatedAt
+          && current.draftId === record.draftId
+          && isExpiredDraft(current)) {
+          await bindings.delete(key)
+        }
+      } finally {
+        release()
+      }
+    }
+  }
+  await cleanupExpiredDrafts()
+  const draftCleanupTimer = setInterval(() => {
+    void cleanupExpiredDrafts().catch(error => {
+      console.error('Gitee work item draft cleanup failed:', error)
+    })
+  }, WORK_ITEM_DRAFT_CLEANUP_INTERVAL_MS)
+  draftCleanupTimer.unref()
+  ctx.effect(() => () => clearInterval(draftCleanupTimer), 'gitee-ent-workbench: work item draft leases')
   ctx.systemPrompt.context({
     name: 'gitee-ent-workbench:work-item',
     order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + 1,
@@ -492,9 +542,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     text: (context) => {
       if (context.agent === undefined) return ''
       const sessionId = context.agent.session.id
-      const record = [...sessionBindings.table('bindings').keys()]
-        .map(key => sessionBindings.table('bindings').get(key))
-        .find(binding => binding?.sessionId === sessionId)
+      const records = [...bindings.keys()]
+        .map(key => bindings.get(key))
+        .filter(binding => binding?.sessionId === sessionId)
+      const record = records.find(binding => binding?.active !== false)
+        ?? records.find(binding => binding?.active === false && Date.now() - Date.parse(binding.updatedAt) < WORK_ITEM_DRAFT_TTL_MS)
       if (record === undefined) return ''
       const savedContext = record.context
       const lines = [
@@ -517,7 +569,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return lines.join('\n')
     },
   })
-  const workItemSessionQueues = new Map<string, Promise<void>>()
   const flows = new Map<string, OAuthFlow>()
   const sessions = new Map<string, OAuthSession>()
   const secureCookie = ctx.webServer.protocol === 'https:'
@@ -730,6 +781,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       try {
         if (request.method === 'GET' && segments.length === 3 && segments[0] === 'enterprises'
           && segments[2] === 'work-item-sessions') {
+          await cleanupExpiredDrafts()
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const programId = parseIdentifier(requestUrl.searchParams.get('program_id') ?? '')
           if (enterpriseId === undefined || programId === undefined) {
@@ -786,32 +838,40 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             sendError(response, 400, 'workspace-required', '创建工作项会话需要有效的 DSH Workspace。')
             return
           }
-          const bindings = sessionBindings.table('bindings')
           let key = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
-          if (!sessionId) {
-            // Older clients and records used a work-item-only key.
-            const legacy = bindings.get(key)
-            if (legacy !== undefined) {
-              sessionId = legacy.sessionId
-            } else {
-              const sessionController = (ctx as Context & {
-                sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
-              }).sessionController
-              const created = await sessionController.create({
-                workspaceId: workspaceId as never,
-                sessionId: `gitee-workitem-${createHash('sha256').update(key).digest('hex')}`,
-              })
-              sessionId = created.sessionId
-              key = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
-            }
-          }
-          const previous = workItemSessionQueues.get(sessionId) ?? Promise.resolve()
-          let release!: () => void
-          const queued = new Promise<void>((resolve) => { release = resolve })
-          const chain = previous.then(() => queued)
-          workItemSessionQueues.set(sessionId, chain)
-          await previous
+          let releaseIdentity: (() => void) | undefined
+          let releaseSession: (() => void) | undefined
           try {
+            if (!sessionId) {
+              const identityKey = `${enterpriseId}:${programId}:${String(workItemId)}`
+              releaseIdentity = await acquireQueue(workItemIdentityQueues, identityKey)
+              // Older clients and records used a work-item-only key.
+              const legacyKey = workItemSessionKey(enterpriseId, programId, workItemId)
+              const legacy = bindings.get(legacyKey)
+              if (legacy !== undefined) {
+                sessionId = legacy.sessionId
+                key = legacyKey
+              } else {
+                const requestedSessionId = `gitee-workitem-${createHash('sha256').update(legacyKey).digest('hex')}`
+                const requestedKey = workItemSessionKey(enterpriseId, programId, workItemId, requestedSessionId)
+                const existing = bindings.get(requestedKey)
+                if (existing !== undefined) {
+                  sessionId = existing.sessionId
+                  key = requestedKey
+                } else {
+                  const sessionController = (ctx as Context & {
+                    sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
+                  }).sessionController
+                  const created = await sessionController.create({
+                    workspaceId: workspaceId as never,
+                    sessionId: requestedSessionId,
+                  })
+                  sessionId = created.sessionId
+                  key = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
+                }
+              }
+            }
+            releaseSession = await acquireQueue(workItemSessionQueues, sessionId)
             const existing = bindings.get(key)
             if (discard) {
               if (existing?.active === false && existing.draftId === draftId) {
@@ -855,8 +915,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             console.error('Gitee work item session binding failed:', error)
             throw error
           } finally {
-            release()
-            if (workItemSessionQueues.get(sessionId) === chain) workItemSessionQueues.delete(sessionId)
+            releaseSession?.()
+            releaseIdentity?.()
           }
         }
 

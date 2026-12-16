@@ -39,6 +39,7 @@ export const REPOSITORIES_PANEL_ID = 'gitee-repositories' as MainPanelId
 export const KNOWLEDGE_PANEL_ID = 'gitee-knowledge' as MainPanelId
 export const PANEL_ID = OVERVIEW_PANEL_ID
 export const AUTO_REFRESH_INTERVAL_MS = 5 * 60_000
+export const WORK_ITEM_DRAFT_RENEW_INTERVAL_MS = 5 * 60_000
 export const DEFAULT_ISSUES_PER_PAGE = 20
 
 function toWorkItemSessionSummary(item: WorkItemSummary): WorkItemSessionSummary {
@@ -214,6 +215,10 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     readonly workspaceId: WorkspaceId
     readonly draftId: string
     readonly stopDiscard: () => void
+    readonly stopLease: () => void
+    discard: () => void
+    readonly cleanupHostDraft: () => Promise<void>
+    discardRequested: boolean
   }>()
   // The native composer can reuse one blank session across work-item selections.
   let preparingComposer = Promise.resolve()
@@ -1110,7 +1115,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   }
 
   /** Prepare the Host context before the native composer can send its first prompt. */
-  const createWorkItemComposerSession = async (workItemId: number | string, signal?: AbortSignal): Promise<SessionId> => {
+  const createWorkItemComposerSession = async (
+    workItemId: number | string,
+    signal?: AbortSignal,
+    forceNewSession = false,
+  ): Promise<SessionId> => {
     const active = state.activeProject
     if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
     const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
@@ -1128,7 +1137,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       ...previous,
       activeProject: { ...previous.activeProject, binding },
     })
-    const sessionId = await bridge.connectWorkspace(workspace.workspaceId)
+    let sessionId: SessionId
+    if (forceNewSession && bridge.createSession !== undefined) {
+      sessionId = await bridge.createSession(workspace.workspaceId, `gitee-workitem-${crypto.randomUUID()}` as SessionId)
+    } else {
+      sessionId = await bridge.connectWorkspace(workspace.workspaceId)
+    }
     signal?.throwIfAborted()
     const context = item === undefined ? '' : buildWorkItemPrompt({
       enterpriseName: active.enterprise.name,
@@ -1144,17 +1158,32 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       draftId: crypto.randomUUID(),
     }
+    const discardHostDraft = async () => {
+      try {
+        await bridge.api.discardWorkItemSessionDraft(draft)
+      } catch (error) {
+        patchState({ error: toWorkbenchFailure(error) })
+      }
+    }
+    let leaseTimer: ReturnType<typeof setInterval> | undefined
     const pending = {
       ...draft, context, workspaceId: workspace.workspaceId,
       stopDiscard: () => signal?.removeEventListener('abort', discard),
+      stopLease: () => {
+        if (leaseTimer !== undefined) clearInterval(leaseTimer)
+        leaseTimer = undefined
+      },
+      discard: () => {},
+      cleanupHostDraft: discardHostDraft,
+      discardRequested: false,
     }
     const discard = () => {
+      pending.discardRequested = true
+      pending.stopLease()
       if (pendingWorkItemComposerBindings.get(sessionId) === pending) pendingWorkItemComposerBindings.delete(sessionId)
-      void bridge.api.discardWorkItemSessionDraft(draft).catch(error => {
-        patchState({ error: toWorkbenchFailure(error) })
-      })
+      void discardHostDraft()
     }
-
+    pending.discard = discard
     // A late POST for an abandoned item must never replace the visible draft.
     const prepare = preparingComposer.then(async () => {
       signal?.throwIfAborted()
@@ -1179,7 +1208,34 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     }
     pendingWorkItemComposerBindings.set(sessionId, pending)
     signal?.addEventListener('abort', discard, { once: true })
+    leaseTimer = setInterval(() => {
+      void renewWorkItemComposerSession(sessionId).catch(() => {})
+    }, WORK_ITEM_DRAFT_RENEW_INTERVAL_MS)
     return sessionId
+  }
+
+  /** Refresh the Host lease while this unactivated composer remains usable. */
+  const renewWorkItemComposerSession = async (sessionId: SessionId): Promise<void> => {
+    const pending = pendingWorkItemComposerBindings.get(sessionId)
+    if (pending === undefined || disposed) return
+    try {
+      await bridge.api.getOrCreateWorkItemSession({
+        enterpriseId: pending.enterpriseId,
+        programId: pending.programId,
+        workItemId: pending.workItemId,
+        sessionId,
+        draftId: pending.draftId,
+        workspaceId: pending.workspaceId,
+        context: pending.context,
+        activate: false,
+      })
+    } finally {
+      // A renewal already in flight can finish after discard's DELETE. Repeat the
+      // idempotent cleanup so a late POST cannot resurrect the discarded draft.
+      if (pending.discardRequested) {
+        await pending.cleanupHostDraft()
+      }
+    }
   }
 
   const bindWorkItemSession = async (workItemId: number | string, sessionId: SessionId): Promise<void> => {
@@ -1214,6 +1270,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     })
     // Host activation must finish before cleanup can remove the draft.
     pending?.stopDiscard()
+    pending?.stopLease()
     if (pendingWorkItemComposerBindings.get(sessionId) === pending) pendingWorkItemComposerBindings.delete(sessionId)
     patchState(previous => ({
       ...previous,
@@ -1473,6 +1530,12 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     },
     dispose: () => {
       disposed = true
+      for (const pending of pendingWorkItemComposerBindings.values()) {
+        pending.stopLease()
+        pending.stopDiscard()
+        pending.discard()
+      }
+      pendingWorkItemComposerBindings.clear()
       settingsOpener = undefined
       stopAutoRefresh()
       listeners.clear()
@@ -1504,6 +1567,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     openWorkItemSession,
     createWorkItemSession,
     createWorkItemComposerSession,
+    renewWorkItemComposerSession,
     bindWorkItemSession,
     bindForkedWorkItemSession,
     startWorkItemSession,

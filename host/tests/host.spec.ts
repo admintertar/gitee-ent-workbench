@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { Context } from '@deepseek-ai/cordis'
@@ -6,6 +6,7 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
 import * as Host from '../src/index.ts'
+import { workItemSessionKey } from '../src/work-item-sessions.ts'
 
 interface RequestRecord {
   readonly url: URL
@@ -40,6 +41,13 @@ const MCP_TOKEN = 'fixture-mcp-token-never-return-this'
 const OAUTH_TOKEN = 'fixture-oauth-token-never-return-this'
 const localFetch = globalThis.fetch
 
+function createHashForLegacy(enterpriseId: number, programId: number, workItemId: number): string {
+  const legacyKey = createHash('sha256')
+    .update(`${enterpriseId}:${programId}:${String(workItemId)}`)
+    .digest('hex')
+  return createHash('sha256').update(legacyKey).digest('hex')
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
@@ -71,6 +79,10 @@ async function credentialFixture(): Promise<CredentialFixture> {
 async function boot(
   existingCredentials?: CredentialFixture,
   hostConfig: Partial<Host.Config> = {},
+  options: {
+    readonly existingBindings?: ReadonlyArray<readonly [string, unknown]>
+    readonly createSession?: (request: { workspaceId: never; sessionId?: string }) => Promise<{ sessionId: string }>
+  } = {},
 ): Promise<HostFixture> {
   const context = new Context()
   const requests: RequestRecord[] = []
@@ -93,7 +105,7 @@ async function boot(
       return () => { managerEntries.delete(name) }
     },
   } as Context['mcpManager'])
-  const bindings = new Map<string, unknown>()
+  const bindings = new Map<string, unknown>(options.existingBindings)
   context.provide('storageDomain', {
     open: async () => ({
       table: () => ({
@@ -106,7 +118,7 @@ async function boot(
     }),
   } as never)
   context.provide('sessionController', {
-    create: async () => ({ sessionId: 'session-test' }),
+    create: options.createSession ?? (async () => ({ sessionId: 'session-test' })),
   } as never)
   context.provide('systemPrompt', {
     getContextOrder: () => 100,
@@ -333,6 +345,81 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
+  it('expires abandoned inactive drafts on startup while preserving active bindings', async () => {
+    const now = Date.now()
+    const expiredDraft = {
+      enterpriseId: 11, programId: 22, workItemId: 45, sessionId: 'expired-draft',
+      context: 'stale work-item context', active: false,
+      updatedAt: new Date(now - Host.WORK_ITEM_DRAFT_TTL_MS - 1).toISOString(),
+    }
+    const oldDraftWithoutId = {
+      enterpriseId: 11, programId: 22, workItemId: 46, sessionId: 'legacy-expired-draft',
+      context: 'legacy stale context', active: false,
+      updatedAt: new Date(now - Host.WORK_ITEM_DRAFT_TTL_MS - 1).toISOString(),
+    }
+    const activeBinding = {
+      enterpriseId: 11, programId: 22, workItemId: 47, sessionId: 'active-binding',
+      context: 'active work-item context', active: true,
+      updatedAt: new Date(now - Host.WORK_ITEM_DRAFT_TTL_MS * 3).toISOString(),
+    }
+    const fixture = await boot(undefined, {}, {
+      existingBindings: [
+        [workItemSessionKey(11, 22, 45, expiredDraft.sessionId), expiredDraft],
+        [workItemSessionKey(11, 22, 46), oldDraftWithoutId],
+        [workItemSessionKey(11, 22, 47, activeBinding.sessionId), activeBinding],
+      ],
+    })
+    try {
+      expect(fixture.bindings.has(workItemSessionKey(11, 22, 45, expiredDraft.sessionId))).toBe(false)
+      expect(fixture.bindings.has(workItemSessionKey(11, 22, 46))).toBe(false)
+      expect(fixture.bindings.has(workItemSessionKey(11, 22, 47, activeBinding.sessionId))).toBe(true)
+      const prompt = fixture.promptContexts.get('gitee-ent-workbench:work-item')
+      expect(prompt?.text({ agent: { session: { id: expiredDraft.sessionId } } })).toBe('')
+      expect(prompt?.text({ agent: { session: { id: activeBinding.sessionId } } })).toContain('active work-item context')
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
+  it('renews an inactive draft lease with the same draft ID and cleans an expired draft on listing', async () => {
+    const now = Date.now()
+    const stale = {
+      enterpriseId: 11, programId: 22, workItemId: 45, sessionId: 'renewed-draft', draftId: 'draft-id',
+      context: 'renewable context', active: false,
+      updatedAt: new Date(now - Host.WORK_ITEM_DRAFT_TTL_MS + 60_000).toISOString(),
+    }
+    const fixture = await boot(undefined, {}, {
+      existingBindings: [[workItemSessionKey(11, 22, 45, stale.sessionId), stale]],
+    })
+    try {
+      const prompt = fixture.promptContexts.get('gitee-ent-workbench:work-item')
+      expect(prompt?.text({ agent: { session: { id: stale.sessionId } } })).toContain('renewable context')
+      const renewed = await requestJson(`${fixture.origin}/gitee-ent-workbench/api/work-item-session`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          enterpriseId: 11, programId: 22, workItemId: 45, sessionId: stale.sessionId,
+          draftId: stale.draftId, workspaceId: 'workspace-test', context: 'renewed context', activate: false,
+        }),
+      })
+      expect(renewed.response.status).toBe(200)
+      expect(prompt?.text({ agent: { session: { id: stale.sessionId } } })).toContain('renewed context')
+      const current = fixture.bindings.get(workItemSessionKey(11, 22, 45, stale.sessionId)) as typeof stale
+      expect(Date.parse(current.updatedAt)).toBeGreaterThan(Date.parse(stale.updatedAt))
+
+      const nextExpired = { ...current, sessionId: 'list-expired', updatedAt: new Date(Date.now() - Host.WORK_ITEM_DRAFT_TTL_MS - 1).toISOString() }
+      fixture.bindings.set(workItemSessionKey(11, 22, 45, nextExpired.sessionId), nextExpired)
+      const listed = await requestJson<{ bindings: unknown[] }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`,
+      )
+      expect(listed.value.bindings).toEqual([])
+      expect(fixture.bindings.has(workItemSessionKey(11, 22, 45, nextExpired.sessionId))).toBe(false)
+      expect(fixture.bindings.has(workItemSessionKey(11, 22, 45, stale.sessionId))).toBe(true)
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('moves a reused blank session draft to the newly selected work item', async () => {
     const fixture = await boot()
     try {
@@ -485,6 +572,57 @@ describe('Gitee Enterprise workbench Host', () => {
       }])
       const promptContext = fixture.promptContexts.get('gitee-ent-workbench:work-item')
       expect(promptContext?.text({ agent: { session: { id: 'session-test' } } })).toContain('support OAuth login')
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
+  it('serializes legacy requests before session creation and reuses legacy records', async () => {
+    const createGate = deferred<void>()
+    let createCalls = 0
+    const fixture = await boot(undefined, {}, {
+      createSession: async request => {
+        createCalls += 1
+        await createGate.promise
+        return { sessionId: request.sessionId ?? 'legacy-created-session' }
+      },
+    })
+    try {
+      const endpoint = `${fixture.origin}/gitee-ent-workbench/api/work-item-session`
+      const post = () => requestJson<{ sessionId: string; existing: boolean }>(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          enterpriseId: 11, programId: 22, workItemId: 77, workspaceId: 'workspace-test',
+          context: 'legacy caller context', activate: true,
+        }),
+      })
+      const first = post()
+      await vi.waitFor(() => { expect(createCalls).toBe(1) })
+      const second = post()
+      await new Promise(resolve => setTimeout(resolve, 25))
+      expect(createCalls).toBe(1)
+      createGate.resolve()
+      const results = await Promise.all([first, second])
+      expect(results.map(result => result.value.sessionId)).toEqual(['gitee-workitem-' + createHashForLegacy(11, 22, 77), 'gitee-workitem-' + createHashForLegacy(11, 22, 77)])
+      expect(createCalls).toBe(1)
+      expect(fixture.bindings.size).toBe(1)
+
+      const legacySessionId = 'legacy-existing-session'
+      const legacyRecord = {
+        enterpriseId: 11, programId: 22, workItemId: 78, sessionId: legacySessionId,
+        context: 'existing legacy record', active: true, updatedAt: new Date().toISOString(),
+      }
+      const legacyKey = workItemSessionKey(11, 22, 78)
+      fixture.bindings.set(legacyKey, legacyRecord)
+      const reused = await requestJson<{ sessionId: string; existing: boolean }>(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enterpriseId: 11, programId: 22, workItemId: 78, workspaceId: 'workspace-test' }),
+      })
+      expect(reused.value).toEqual({ sessionId: legacySessionId, existing: true })
+      expect(fixture.bindings.get(legacyKey)).toMatchObject({ sessionId: legacySessionId, active: true })
+      expect(createCalls).toBe(1)
     } finally {
       await fixture.context.fiber.dispose()
     }

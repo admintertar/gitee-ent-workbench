@@ -20,6 +20,7 @@ import { loadPersistedState, savePersistedState } from '../src/client/storage.ts
 import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
 import {
   AUTO_REFRESH_INTERVAL_MS,
+  WORK_ITEM_DRAFT_RENEW_INTERVAL_MS,
   createWorkbenchStore,
   PANEL_ID,
   OVERVIEW_PANEL_ID,
@@ -412,16 +413,59 @@ describe('gitee-ent-workbench-web', () => {
       ...apiOverrides,
     }
     const release = vi.fn()
+    type ComposerSessionState = {
+      promptAttempted: boolean
+      inputPhase: 'plain' | 'adjudicating' | 'submitting' | 'sending'
+      readonly sessionListeners: Set<() => void>
+      readonly inputListeners: Set<() => void>
+    }
+    const sessionStates = new Map<string, ComposerSessionState>()
+    const stateFor = (sessionId: SessionId): ComposerSessionState => {
+      let state = sessionStates.get(sessionId)
+      if (state === undefined) {
+        state = { promptAttempted: false, inputPhase: 'plain', sessionListeners: new Set(), inputListeners: new Set() }
+        sessionStates.set(sessionId, state)
+      }
+      return state
+    }
     const bridge = makeBridge({
       api,
-      retainSession: sessionId => ({
-        sessionId, release,
-        binding: { session: { getSnapshot: () => ({ promptAttempted: false }) }, ctx: { get: () => undefined } },
-      } as SessionReference),
+      retainSession: sessionId => {
+        const state = stateFor(sessionId)
+        const notifySession = (listener: () => void) => { state.sessionListeners.add(listener); return () => { state.sessionListeners.delete(listener) } }
+        const notifyInput = (listener: () => void) => { state.inputListeners.add(listener); return () => { state.inputListeners.delete(listener) } }
+        return {
+          sessionId, release,
+          binding: {
+            session: {
+              getSnapshot: () => ({ promptAttempted: state.promptAttempted }),
+              subscribe: notifySession,
+            },
+            ctx: {
+              get: () => ({ input: { for: () => ({ state: {
+                getSnapshot: () => ({ phase: state.inputPhase }),
+                subscribe: notifyInput,
+              } }) } }),
+            },
+          },
+        } as SessionReference
+      },
     })
     const store = createWorkbenchStore(bridge)
     await store.bootstrap()
-    return { store, bridge, release, createBinding, discardDraft }
+    return {
+      store, bridge, release, createBinding, discardDraft,
+      setPromptAttempted: (value: boolean, sessionId: SessionId = 'session-new' as SessionId) => {
+        const state = stateFor(sessionId)
+        state.promptAttempted = value
+        for (const listener of [...state.sessionListeners]) listener()
+      },
+      setInputPhase: (value: ComposerSessionState['inputPhase'], sessionId: SessionId = 'session-new' as SessionId) => {
+        const state = stateFor(sessionId)
+        state.inputPhase = value
+        for (const listener of [...state.inputListeners]) listener()
+      },
+    }
   }
 
   it('pre-binds a work-item composer before exposing it and activates after its first prompt', async ({ onTestFinished }) => {
@@ -544,6 +588,151 @@ describe('gitee-ent-workbench-web', () => {
       enterpriseId: 11, programId: 22, workItemId: 45, sessionId, draftId: prepared?.draftId,
     }])
     expect(store.getSnapshot().workItemSessions).toEqual({})
+  })
+
+  it('renews an open composer lease and stops renewal when the draft is discarded', async ({ onTestFinished }) => {
+    vi.useFakeTimers()
+    const { store, createBinding, discardDraft } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    const controller = new AbortController()
+    const sessionId = await store.createWorkItemComposerSession(45, controller.signal)
+    const draftId = createBinding.mock.calls[0]?.[0].draftId
+
+    await vi.advanceTimersByTimeAsync(WORK_ITEM_DRAFT_RENEW_INTERVAL_MS)
+    expect(createBinding).toHaveBeenCalledTimes(2)
+    expect(createBinding.mock.calls[1]?.[0]).toMatchObject({
+      sessionId, draftId, workItemId: 45, activate: false,
+    })
+
+    controller.abort()
+    await vi.waitFor(() => { expect(discardDraft).toHaveBeenCalledOnce() })
+    await vi.advanceTimersByTimeAsync(WORK_ITEM_DRAFT_RENEW_INTERVAL_MS)
+    expect(createBinding).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a failed activation and deduplicates concurrent activation attempts', async ({ onTestFinished }) => {
+    const { store, bridge, release, createBinding, setPromptAttempted } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    let activationAttempts = 0
+    let releaseFirstAttempt!: () => void
+    const firstAttempt = new Promise<void>(resolve => { releaseFirstAttempt = resolve })
+    createBinding.mockImplementation(async input => {
+      if (input.activate !== true) return { sessionId: input.sessionId, existing: false }
+      activationAttempts += 1
+      if (activationAttempts <= 2) {
+        if (activationAttempts === 1) await firstAttempt
+        throw new Error('temporary Host failure')
+      }
+      return { sessionId: input.sessionId, existing: true }
+    })
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const renderSlot = ((_slot: unknown, owner: { readonly onSent: (sessionId: SessionId) => void }) =>
+      <button type="button" onClick={() => {
+        setPromptAttempted(true)
+        owner.onSent('session-new' as SessionId)
+      }}>Send prompt</button>) as never
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline, renderSlot, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemPrepareSession }))
+    fireEvent.click(await panel.findByRole('button', { name: 'Send prompt' }))
+    fireEvent.click(panel.getByRole('button', { name: 'Send prompt' }))
+    await vi.waitFor(() => { expect(activationAttempts).toBe(1) })
+    expect(createBinding).toHaveBeenCalledTimes(2)
+    releaseFirstAttempt()
+    await panel.findByRole('button', { name: '重试绑定 45 会话' })
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemCloseDetails }))
+    await vi.waitFor(() => { expect(activationAttempts).toBe(2) })
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const reopenedPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    const retry = await reopenedPanel.findByRole('button', { name: '重试绑定 45 会话' })
+    fireEvent.click(retry)
+    await vi.waitFor(() => { expect(bridge.openSession).toHaveBeenCalledOnce() })
+    expect(activationAttempts).toBe(3)
+    expect(store.getSnapshot().workItemSessions['45']).toEqual(['session-new'])
+    expect(release).toHaveBeenCalledOnce()
+    fireEvent.click(reopenedPanel.getByRole('button', { name: zh.workItemCloseDetails }))
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const currentPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    expect(currentPanel.queryByRole('button', { name: '重试绑定 45 会话' })).toBeNull()
+  })
+
+  it('admits a new composer after the gate timeout while retaining and finishing the old send', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const secondItem = {
+      id: 46, ident: 'TASK-46', title: 'Second task', description: '',
+      category: 'task' as const, typeLabel: '任务', stateName: '进行中', labels: [], raw: {},
+    }
+    const { store, bridge, release, createBinding, setPromptAttempted, setInputPhase } = await createComposerStore({
+      listIssues: async () => ({
+        issues: [
+          { id: 45, ident: 'TASK-45', title: 'First task', description: '', category: 'task', typeLabel: '任务', stateName: '进行中', labels: [], raw: {} },
+          secondItem,
+        ],
+        page: 1, perPage: 20, hasMore: false, loadedAt: '', cached: false,
+      }),
+    })
+    onTestFinished(() => store.dispose())
+    let connectionIndex = 0
+    vi.mocked(bridge.connectWorkspace).mockImplementation(async () => (connectionIndex++ === 0 ? 'session-new' : 'session-second') as SessionId)
+    const createSession = vi.fn(async (_workspaceId: WorkspaceId, sessionId: SessionId) => sessionId)
+    Object.assign(bridge, { createSession })
+    let completeActivation!: () => void
+    const activationGate = new Promise<void>(resolve => { completeActivation = resolve })
+    createBinding.mockImplementation(async input => {
+      if (input.activate === true) {
+        await activationGate
+        return { sessionId: input.sessionId, existing: true }
+      }
+      return { sessionId: input.sessionId, existing: false }
+    })
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const renderSlot = ((_slot: unknown, owner: { readonly onSent: (sessionId: SessionId) => void }) =>
+      <button type="button" onClick={() => owner.onSent('session-new' as SessionId)}>Send prompt</button>) as never
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline, renderSlot, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const firstPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(firstPanel.getByRole('button', { name: zh.workItemPrepareSession }))
+    await firstPanel.findByRole('button', { name: 'Send prompt' })
+    setInputPhase('sending', 'session-new' as SessionId)
+    fireEvent.click(firstPanel.getByRole('button', { name: zh.workItemCloseDetails }))
+    expect(release).not.toHaveBeenCalled()
+
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-46/ }))
+    const secondPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(secondPanel.getByRole('button', { name: zh.workItemPrepareSession }))
+    await vi.advanceTimersByTimeAsync(10_000)
+    await secondPanel.findByRole('button', { name: 'Send prompt' })
+    expect(release).not.toHaveBeenCalled()
+    expect(createSession).toHaveBeenCalledOnce()
+    expect(createBinding.mock.calls.some(([input]) => input.workItemId === 46 && input.sessionId !== 'session-new' && input.activate === false)).toBe(true)
+
+    setPromptAttempted(true, 'session-new' as SessionId)
+    await vi.waitFor(() => {
+      expect(createBinding.mock.calls.some(([input]) => input.sessionId === 'session-new' && input.activate === true)).toBe(true)
+    })
+    setInputPhase('plain', 'session-new' as SessionId)
+    expect(release).not.toHaveBeenCalled()
+    completeActivation()
+    await vi.waitFor(() => { expect(release).toHaveBeenCalledOnce() })
+
+    fireEvent.click(secondPanel.getByRole('button', { name: zh.workItemCloseDetails }))
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    const thirdPanel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    fireEvent.click(thirdPanel.getByRole('button', { name: zh.workItemPrepareSession }))
+    await thirdPanel.findByRole('button', { name: 'Send prompt' })
+    expect(bridge.connectWorkspace).toHaveBeenCalledTimes(2)
+    expect(createSession).toHaveBeenCalledOnce()
   })
 
   it('creates a composer only when requested and releases the unsent draft on close', async ({ onTestFinished }) => {
@@ -828,7 +1017,7 @@ describe('gitee-ent-workbench-web', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const bridge = makeBridge()
-    renderWorkbenchFrame(bridge)
+    const { store } = renderWorkbenchFrame(bridge)
 
     await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
     expect(bridge.selectPanel).toHaveBeenCalledWith(PANEL_ID)
@@ -1167,7 +1356,7 @@ describe('gitee-ent-workbench-web', () => {
       }),
     })
 
-    renderWorkbenchFrame(bridge)
+    const { store } = renderWorkbenchFrame(bridge)
 
     await screen.findByRole('heading', { name: '绑定本地项目根目录' })
     expect(screen.getByDisplayValue('/Users/dev/unified-platform')).toBeTruthy()
@@ -1175,6 +1364,7 @@ describe('gitee-ent-workbench-web', () => {
     expect(screen.queryByRole('listbox', { name: '工作项' })).toBeNull()
     expect(bridge.createWorkspace).toHaveBeenCalledTimes(1)
     expect(loadPersistedState().recentProject?.programId).toBe(22)
+    store.dispose()
   })
 
   it('formats quoted external prompt safely and loads sidebar-slot lazy-CJS bundle via __ModuleLoader__', async () => {

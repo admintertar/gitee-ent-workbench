@@ -30,28 +30,95 @@ function EmptyConversationView(_props: ConversationViewsProps) {
 }
 
 /** A native send may still be waiting for the Host when the panel closes. */
-function releaseComposer(reference: SessionReference, onSent: () => Promise<void>, draft: AbortController): Promise<void> {
+const COMPOSER_ADMISSION_TIMEOUT_MS = 10_000
+
+function finalizeComposer(
+  reference: SessionReference,
+  onSent: () => Promise<void>,
+  isBindingSucceeded: () => boolean,
+  subscribeRetry: (listener: () => void) => () => void,
+  draft: AbortController,
+): Promise<void> {
   const { ctx, session } = reference.binding
   const input = ctx.get('conversation')?.input.for(ctx).state
   const isSubmitting = () => {
     const phase = input?.getSnapshot().phase
     return phase === 'sending' || phase === 'submitting' || phase === 'adjudicating'
   }
-  const finish = async () => {
-    if (session.getSnapshot().promptAttempted) await onSent()
-    else draft.abort()
-    reference.release()
-  }
-  if (input === undefined || !isSubmitting()) return finish()
   return new Promise(resolve => {
-    let stop = () => {}
-    const settle = () => {
-      if (isSubmitting()) return
-      stop()
-      void finish().finally(resolve)
+    let finished = false
+    let bindingAttempt: Promise<void> | undefined
+    let bindingFailed = false
+    let stopSession = () => {}
+    let stopInput = () => {}
+    let stopDraft = () => {}
+    let stopRetry = () => {}
+    const finish = () => {
+      if (finished) return
+      finished = true
+      stopSession()
+      stopInput()
+      stopDraft()
+      stopRetry()
+      reference.release()
+      resolve()
     }
-    stop = input.subscribe(settle)
+    const settle = () => {
+      if (session.getSnapshot().promptAttempted) {
+        if (isBindingSucceeded()) {
+          if (!isSubmitting()) finish()
+          return
+        }
+        if (bindingFailed || bindingAttempt !== undefined) return
+        bindingAttempt = Promise.resolve().then(onSent).then(() => {
+          if (isBindingSucceeded()) {
+            if (!isSubmitting()) finish()
+          } else {
+            bindingFailed = true
+          }
+        }, () => {
+          bindingFailed = true
+        }).finally(() => { bindingAttempt = undefined })
+      } else if (!isSubmitting()) {
+        draft.abort()
+        finish()
+      }
+    }
+    stopSession = session.subscribe(settle)
+    if (input !== undefined) stopInput = input.subscribe(settle)
+    stopRetry = subscribeRetry(() => {
+      bindingFailed = false
+      bindingAttempt = undefined
+      settle()
+    })
+    const onDraftAbort = () => {
+      if (session.getSnapshot().promptAttempted) {
+        settle()
+        return
+      }
+      if (!isSubmitting()) finish()
+    }
+    draft.signal.addEventListener('abort', onDraftAbort, { once: true })
+    stopDraft = () => draft.signal.removeEventListener('abort', onDraftAbort)
     settle()
+  })
+}
+
+function composerAdmissionGate(finalizer: Promise<void>, onLateSettle: () => void): Promise<boolean> {
+  return new Promise(resolve => {
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      resolve(false)
+    }, COMPOSER_ADMISSION_TIMEOUT_MS)
+    void finalizer.then(() => {
+      window.clearTimeout(timeout)
+      if (timedOut) {
+        onLateSettle()
+        return
+      }
+      resolve(true)
+    })
   })
 }
 
@@ -132,9 +199,15 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     readonly reference: SessionReference
     readonly onSent: () => void
   }>()
+  const [failedBindings, setFailedBindings] = useState<ReadonlyArray<{
+    readonly workItemId: number | string
+    readonly sessionId: string
+    readonly retry: () => void
+  }>>([])
   const [composerError, setComposerError] = useState<string>()
+  const [bindingPending, setBindingPending] = useState(false)
   const [composerGeneration, setComposerGeneration] = useState(0)
-  const composerRelease = useRef<Promise<void>>(Promise.resolve())
+  const composerAdmission = useRef<Promise<boolean>>(Promise.resolve(true))
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
   const workItemId = selectedItem?.id
@@ -161,33 +234,65 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     let alive = true
     let release = () => draft.abort()
     const showError = (error: unknown) => {
-      if (alive) setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
+      setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
     }
     const create = async () => {
-      await composerRelease.current
+      const previousComposerSettled = await composerAdmission.current
       draft.signal.throwIfAborted()
-      return store.createWorkItemComposerSession(workItemId, draft.signal)
+      return store.createWorkItemComposerSession(workItemId, draft.signal, !previousComposerSettled)
     }
     void create().then(id => {
       if (!alive) return
       const reference = bridge.retainSession?.(id)
       if (reference === undefined) throw new Error('当前 DSH 无法保留新会话。')
       let bindAttempt: Promise<void> | undefined
+      let bindingSucceeded = false
+      const retryListeners = new Set<() => void>()
+      let retryBinding = () => {}
       const onSent = (): Promise<void> => {
+        if (bindingSucceeded) return Promise.resolve()
         if (bindAttempt !== undefined) return bindAttempt
+        setComposerError(undefined)
+        setBindingPending(true)
         bindAttempt = store.bindWorkItemSession(workItemId, id).then(() => {
-          if (!alive) return
+          bindingSucceeded = true
+          setFailedBindings(previous => previous.filter(binding => binding.sessionId !== id))
           bridge.openSession(id)
           bridge.selectPanel(null)
-          setComposerSession(undefined)
-          setComposerRequested(false)
-        }).catch(showError)
+          if (alive) {
+            setComposerSession(undefined)
+            setComposerRequested(false)
+          }
+        }).catch(error => {
+          showError(error)
+          setFailedBindings(previous => [
+            ...previous.filter(binding => binding.sessionId !== id),
+            { workItemId, sessionId: id, retry: retryBinding },
+          ])
+          bindAttempt = undefined
+        }).finally(() => {
+          setBindingPending(false)
+        })
         return bindAttempt
       }
-      release = () => {
-        composerRelease.current = releaseComposer(reference, onSent, draft)
+      retryBinding = (): void => {
+        for (const listener of [...retryListeners]) listener()
+        void onSent()
       }
-      setComposerSession({ workItemId, reference, onSent })
+      release = () => {
+        const finalizer = finalizeComposer(reference, onSent, () => bindingSucceeded, listener => {
+          retryListeners.add(listener)
+          return () => { retryListeners.delete(listener) }
+        }, draft)
+        let admission: Promise<boolean>
+        admission = composerAdmissionGate(finalizer, () => {
+          if (composerAdmission.current === admission) {
+            composerAdmission.current = Promise.resolve(true)
+          }
+        })
+        composerAdmission.current = admission
+      }
+      setComposerSession({ workItemId, reference, onSent: retryBinding })
     }).catch((error: unknown) => {
       draft.abort()
       showError(error)
@@ -390,6 +495,14 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                         : <DetailRecords value={snap.workItemDetail?.operationLogs} emptyLabel={t('workItemNoActivity')} />}
           <div className={css.detailComposer}>
             {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
+            {failedBindings.map(binding => <Button key={binding.sessionId} variant="outline"
+              disabled={bindingPending} onClick={binding.retry}>
+              {t('workItemSessionRetryBindingForItem', { workItemId: binding.workItemId })}
+            </Button>)}
+            {composerError && composerSession?.workItemId === selectedItem.id && !failedBindings.some(binding => binding.sessionId === composerSession.reference.sessionId) ? <Button variant="outline"
+              disabled={bindingPending} onClick={() => { void composerSession.onSent() }}>
+              {t('workItemSessionRetryBinding')}
+            </Button> : null}
             {(!composerRequested || composerError !== undefined) && composerSession?.workItemId !== selectedItem.id ? <Button variant="outline"
               className={css.startComposer} onClick={() => { setComposerError(undefined); setComposerTargetId(String(workItemId)); setComposerRequested(true); setComposerGeneration(value => value + 1) }}>
               {t('workItemPrepareSession')}
