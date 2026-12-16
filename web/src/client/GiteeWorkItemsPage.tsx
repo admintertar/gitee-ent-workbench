@@ -340,7 +340,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                 </dl>
                 <section className={css.descriptionSection}>
                   <h3>{t('workItemDescription')}</h3>
-                  <p>{detailString(detailed, 'description', 'body')?.trim() || selectedItem.description.trim() || t('workItemNoDescription')}</p>
+                  <p>{detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim() || t('workItemNoDescription')}</p>
                 </section>
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>
