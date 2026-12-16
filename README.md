@@ -9,7 +9,7 @@
 
 相关设计与接口文档包括 [工作台流程与 Host API](docs/web-flow-and-host-api.md)、[MCP 工作项工具](docs/mcp-issue-tools.md)、[Web Host MCP API](docs/web-host-mcp-api.md)、[侧栏插槽设计](docs/sidebar-slot-design.md)、[插槽实现计划](docs/sidebar-slot-implementation-plan.md) 和 [工作台前置引导设计](docs/pre-workbench-onboarding-design.md)。
 
-该仓库依赖 DSH 0.3.0-rc.2 的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
+该仓库依赖 DSH 0.3.0-rc.3 的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
 
 ## 统一 OAuth 回调
 
