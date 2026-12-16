@@ -191,7 +191,7 @@
   padding: 9px 12px;
   border-radius: var(--dsw-radius-sm);
   border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-surface-primary);
+  background: var(--dsw-specific-sidebar-fill);
   color: inherit;
   text-align: left;
   font: inherit;
@@ -219,19 +219,25 @@
   gap: 0;
   padding: 0 0 0 12px;
   margin: 7px 9px 0 0;
-  background: linear-gradient(90deg, transparent, var(--dsw-alias-surface-primary) 28%);
+  background: var(--dsw-specific-sidebar-fill);
   z-index: 1;
 }
 
 .workItemRow:hover .rowActions,
 .workItemRow:focus-within .rowActions { display: inline-flex; }
 
-.workItemRow:hover .rowActions {
-  background: linear-gradient(90deg, transparent, var(--dsw-alias-interactive-bg-hover) 28%);
+.workItemRow:hover .workItemCard:not(.workItemCardSelected),
+.workItemRow:focus-within .workItemCard:not(.workItemCardSelected) {
+  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-specific-sidebar-fill);
+}
+
+.workItemRow:hover .rowActions,
+.workItemRow:focus-within .rowActions {
+  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-specific-sidebar-fill);
 }
 
 .workItemRow:has(.workItemCardSelected) .rowActions {
-  background: linear-gradient(90deg, transparent, var(--dsw-specific-sidebar-nav-item-active-accent) 28%);
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
 }
 
 .iconButton {
