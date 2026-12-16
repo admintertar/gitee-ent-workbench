@@ -296,12 +296,13 @@
 
 .workItemTop {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
 }
 
 .workItemIdent {
+  min-width: 0;
   font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 16px;
