@@ -92,7 +92,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 export interface WorkbenchApiClient {
   getStatus(): Promise<WorkbenchStatus>
-  startOAuth(input: { clientId: string; clientSecret: string }): Promise<{ authorizationUrl: string; redirectUri: string }>
+  startOAuth(input: { clientId: string; clientSecret: string }): Promise<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>
   logout(): Promise<void>
   listEnterprises(page?: number, perPage?: number): Promise<EnterpriseSummary[]>
   saveMcpToken(token: string): Promise<{ configured: boolean }>
@@ -198,7 +198,7 @@ function queryString(options: object = {}): string {
 export function createWorkbenchApi(): WorkbenchApiClient {
   return {
     getStatus: () => requestJson<WorkbenchStatus>('/status'),
-    startOAuth: input => requestJson<{ authorizationUrl: string; redirectUri: string }>('/oauth/start', {
+    startOAuth: input => requestJson<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>('/oauth/start', {
       method: 'POST',
       body: JSON.stringify(input),
     }),

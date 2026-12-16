@@ -14,6 +14,9 @@ export interface WorkbenchStatus {
   readonly mcpTokenConfigured: boolean
   readonly oauthClientId?: string | null | undefined
   readonly oauthSecretConfigured?: boolean | undefined
+  readonly desktop?: boolean | undefined
+  readonly oauthRedirectUri?: string | undefined
+  readonly oauthResult?: 'success' | 'failed' | null | undefined
 }
 
 export interface EnterpriseSummary {

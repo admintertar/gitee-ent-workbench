@@ -20,6 +20,7 @@ interface CredentialFixture {
 interface HostFixture {
   readonly context: Context
   readonly origin: string
+  readonly desktopCookie: string | undefined
   readonly bindings: Map<string, unknown>
   readonly requests: RequestRecord[]
   readonly managerEntries: Map<string, Record<string, unknown>>
@@ -71,6 +72,8 @@ async function credentialFixture(): Promise<CredentialFixture> {
 async function boot(
   existingCredentials?: CredentialFixture,
   hostConfig: Partial<Host.Config> = {},
+  environment: NodeJS.ProcessEnv = {},
+  desktop = false,
 ): Promise<HostFixture> {
   const context = new Context()
   const requests: RequestRecord[] = []
@@ -125,12 +128,24 @@ async function boot(
     signal: new AbortController().signal,
     dispose: async () => {},
   } satisfies PeerScope
+  const desktopCookie = desktop ? `dsh-desktop-session=${randomBytes(32).toString('base64url')}` : undefined
+  const desktopOwnerPeer = { ...peer, principal: { kind: 'owner' } } as PeerScope
+  const desktopAuthentication = {
+    authenticate: ({ headers }: { headers: Headers | Readonly<Record<string, string | readonly string[] | undefined>> }) => {
+      const cookieHeader = headers instanceof Headers ? headers.get('cookie') ?? undefined : headers.cookie
+      const cookie = Array.isArray(cookieHeader) ? cookieHeader[0] : cookieHeader
+      return desktop && cookie === desktopCookie ? { peer: desktopOwnerPeer } : { rejection: 401 }
+    },
+  }
+  context.provide('connection.authentication', desktopAuthentication as never)
   context.on('webserver/authorize', (request) => {
     const fetchSite = Array.isArray(request.headers['sec-fetch-site'])
       ? request.headers['sec-fetch-site'][0]
       : request.headers['sec-fetch-site']
     if (fetchSite === 'cross-site') return { kind: 'deny', status: 403 }
-    return access.owner ? { kind: 'allow', peer } : { kind: 'deny', status: 403 }
+    if (!access.owner) return { kind: 'deny', status: 403 }
+    const cookie = Array.isArray(request.headers.cookie) ? request.headers.cookie[0] : request.headers.cookie
+    return { kind: 'allow', peer: desktopCookie !== undefined && cookie === desktopCookie ? desktopOwnerPeer : peer }
   })
 
   vi.stubGlobal('fetch', vi.fn(async (input: URL | RequestInfo, init: RequestInit = {}) => {
@@ -138,7 +153,9 @@ async function boot(
     requests.push({ url, init })
 
     if (url.pathname === '/oauth/token') {
-      expect(new URLSearchParams(String(init.body)).get('client_secret')).toBe('client-secret-fixture')
+      expect(['client-secret-fixture', 'desktop-secret-fixture']).toContain(
+        new URLSearchParams(String(init.body)).get('client_secret'),
+      )
       return jsonResponse({ access_token: OAUTH_TOKEN, expires_in: 3600 })
     }
     if (url.pathname === '/api/v5/user') {
@@ -250,8 +267,21 @@ async function boot(
     throw new Error(`Unexpected Gitee URL: ${url}`)
   }))
 
-  await context.plugin(Host, hostConfig).await()
-  return { context, origin: context.webServer.getOrigin(), bindings, requests, managerEntries, promptContexts, access, credentials, upstream }
+  const previousElectronRunAsNode = process.env.ELECTRON_RUN_AS_NODE
+  const previousArgv = process.argv[1]
+  const electronRunAsNode = desktop ? '1' : environment.ELECTRON_RUN_AS_NODE
+  if (electronRunAsNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE
+  else process.env.ELECTRON_RUN_AS_NODE = electronRunAsNode
+  if (desktop) process.argv[1] = '/opt/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js'
+  try {
+    await context.plugin(Host, hostConfig).await()
+  } finally {
+    if (previousElectronRunAsNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE
+    else process.env.ELECTRON_RUN_AS_NODE = previousElectronRunAsNode
+    if (previousArgv === undefined) delete process.argv[1]
+    else process.argv[1] = previousArgv
+  }
+  return { context, origin: context.webServer.getOrigin(), desktopCookie, bindings, requests, managerEntries, promptContexts, access, credentials, upstream }
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<{ readonly response: Response; readonly value: T }> {
@@ -620,6 +650,9 @@ describe('Gitee Enterprise workbench Host', () => {
         mcpTokenConfigured: false,
         oauthClientId: null,
         oauthSecretConfigured: false,
+        desktop: false,
+        oauthRedirectUri: `${fixture.origin}/gitee-ent-workbench/oauth/callback`,
+        oauthResult: null,
       })
       expect(status.response.headers.get('cache-control')).toBe('no-store')
 
@@ -639,6 +672,9 @@ describe('Gitee Enterprise workbench Host', () => {
         mcpTokenConfigured: false,
         oauthClientId: null,
         oauthSecretConfigured: false,
+        desktop: false,
+        oauthRedirectUri: `${fixture.origin}/gitee-ent-workbench/oauth/callback`,
+        oauthResult: null,
       })
 
       const saved = await requestJson<{ configured: boolean }>(
@@ -983,9 +1019,122 @@ describe('Gitee Enterprise workbench Host', () => {
       mcpTokenConfigured: false,
       oauthClientId: null,
       oauthSecretConfigured: false,
+      desktop: false,
+      oauthRedirectUri: `${restartedHost.origin}/gitee-ent-workbench/oauth/callback`,
+      oauthResult: null,
     })
     expect(restartedHost.credentials.values.has(sessionCredential)).toBe(false)
     await restartedHost.context.fiber.dispose()
+  })
+
+  it('completes Desktop OAuth through its loopback listener without browser cookies', async () => {
+    const callbackPort = 20_000 + randomBytes(2).readUInt16BE(0) % 30_000
+    const fixture = await boot(undefined, {
+      desktopOAuthCallbackPort: callbackPort,
+      desktopOAuthClientId: 'desktop-client-fixture',
+      desktopOAuthClientSecret: 'desktop-secret-fixture',
+    }, { ELECTRON_RUN_AS_NODE: '1' }, true)
+    try {
+      const start = await requestJson<{ authorizationUrl: string; redirectUri: string; desktop: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/oauth/start`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: fixture.desktopCookie! },
+          body: JSON.stringify({ clientId: 'desktop-client-fixture', clientSecret: '' }),
+        },
+      )
+      expect(start.response.status).toBe(200)
+      expect(start.response.headers.get('set-cookie')).toBeNull()
+      expect(start.value.desktop).toBe(true)
+      expect(start.value.redirectUri).toBe(`http://127.0.0.1:${String(callbackPort)}/gitee-ent-workbench/oauth/callback`)
+      const authorizationUrl = new URL(start.value.authorizationUrl)
+      const state = authorizationUrl.searchParams.get('state')
+      expect(state).toBeTruthy()
+      expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(start.value.redirectUri)
+      expect(authorizationUrl.searchParams.get('client_id')).toBe('desktop-client-fixture')
+
+      const callback = await localFetch(`${start.value.redirectUri}?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
+        redirect: 'manual',
+      })
+      const landing = await callback.text()
+      expect(callback.status).toBe(200)
+      expect(callback.headers.get('set-cookie')).toBeNull()
+      expect(landing).toContain('dsh://open')
+      expect(landing).not.toContain('oauth-code-fixture')
+      expect(landing).not.toContain(OAUTH_TOKEN)
+
+      const status = await requestJson<{
+        connected: boolean
+        user: { login: string }
+        oauthResult: string
+        oauthClientId: string | null
+        oauthSecretConfigured: boolean
+      }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
+      )
+      expect(status.value).toMatchObject({
+        connected: true,
+        user: { login: 'workbench-user' },
+        oauthResult: 'success',
+        oauthClientId: 'desktop-client-fixture',
+        oauthSecretConfigured: true,
+      })
+      expect(JSON.stringify(status.value)).not.toContain('desktop-secret-fixture')
+      expect(fixture.credentials.values.get('GITEE_ENT_WORKBENCH_OAUTH_SESSIONS')).toContain('\"desktop\"')
+      const restoredFixture = await boot(fixture.credentials, {}, { ELECTRON_RUN_AS_NODE: '1' }, true)
+      try {
+        const restoredDesktopStatus = await requestJson<{ connected: boolean; user: { login: string } }>(
+          `${restoredFixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: restoredFixture.desktopCookie! } },
+        )
+        expect(restoredDesktopStatus.value).toMatchObject({ connected: true, user: { login: 'workbench-user' } })
+      } finally {
+        await restoredFixture.context.fiber.dispose()
+      }
+      const enterprises = await requestJson<{ enterprises: Array<{ id: number }> }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises`, { headers: { cookie: fixture.desktopCookie! } },
+      )
+      expect(enterprises.value.enterprises).toEqual([{ id: 11, name: 'Example Enterprise' }])
+
+      const replay = await localFetch(`${start.value.redirectUri}?state=${encodeURIComponent(state!)}&code=oauth-code-fixture`, {
+        redirect: 'manual',
+      })
+      expect(await replay.text()).toContain('dsh://open')
+      expect(fixture.requests.filter(record => record.url.pathname === '/oauth/token')).toHaveLength(1)
+      const afterReplay = await requestJson<{ connected: boolean; oauthResult: string }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
+      )
+      expect(afterReplay.value).toEqual(expect.objectContaining({ connected: true, oauthResult: 'success' }))
+      const browserCookieProbe = await requestJson<{ connected: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`,
+        { headers: { cookie: 'gitee_ent_workbench_session=desktop' } },
+      )
+      expect(browserCookieProbe.value.connected).toBe(false)
+      const wrongStateResponse = await localFetch(
+        `${start.value.redirectUri}?state=wrong&code=oauth-code-fixture`,
+        { redirect: 'manual' },
+      )
+      expect(await wrongStateResponse.text()).toContain('dsh://open')
+      const afterWrongState = await requestJson<{ connected: boolean; oauthResult: string }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
+      )
+      expect(afterWrongState.value).toMatchObject({ connected: true, oauthResult: 'success' })
+      const forgedDesktopCookieProbe = await requestJson<{ connected: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`,
+        { headers: { cookie: `dsh-desktop-session=${randomBytes(32).toString('base64url')}` } },
+      )
+      expect(forgedDesktopCookieProbe.value.connected).toBe(false)
+
+      const logout = await requestJson<{ ok: boolean }>(`${fixture.origin}/gitee-ent-workbench/api/oauth/logout`, {
+        method: 'POST',
+        headers: { cookie: fixture.desktopCookie! },
+      })
+      expect(logout.value).toEqual({ ok: true })
+      expect(logout.response.headers.get('set-cookie')).toBeNull()
+      const signedOut = await requestJson<{ connected: boolean }>(`${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } })
+      expect(signedOut.value.connected).toBe(false)
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
   })
 
   it('returns distinct errors for expired OAuth and invalid enterprise MCP credentials', async () => {

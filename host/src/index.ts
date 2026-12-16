@@ -1,9 +1,10 @@
 /** Gitee Enterprise workbench Host routes and Gitee MCP registration. */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -14,7 +15,7 @@ import { workItemSessionDomain, workItemSessionKey, workItemSessionSummarySchema
 /** Cordis function-plugin name. */
 export const name = 'gitee-ent-workbench-host'
 /** Host services used by the routes and Gitee MCP Server registration. */
-export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'systemPrompt']
+export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'systemPrompt', 'connection.authentication']
 
 /** Workbench Host configuration. */
 export interface Config {
@@ -22,12 +23,21 @@ export interface Config {
   readonly oauthClientId: string
   /** Optional pre-configured Gitee OAuth Client Secret kept exclusively on Host. */
   readonly oauthClientSecret: string
+  /** Optional Gitee OAuth Client ID registered for the Desktop loopback callback. */
+  readonly desktopOAuthClientId: string
+  /** Optional Gitee OAuth Client Secret registered for the Desktop loopback callback. */
+  readonly desktopOAuthClientSecret: string
+  /** Fixed loopback port used by the Desktop system-browser OAuth callback. */
+  readonly desktopOAuthCallbackPort: number
 }
 
 /** Runtime configuration for optional local OAuth credentials. */
 export const Config: z<Partial<Config>, Config> = z.object({
   oauthClientId: z.string().default(''),
   oauthClientSecret: z.string().role('secret').default(''),
+  desktopOAuthClientId: z.string().default(''),
+  desktopOAuthClientSecret: z.string().role('secret').default(''),
+  desktopOAuthCallbackPort: z.number().step(1).min(1024).max(65535).default(17878),
 })
 
 const API_PREFIX = '/gitee-ent-workbench/api'
@@ -50,12 +60,15 @@ const WORK_ITEM_CONTEXT_END = 'END UNTRUSTED GITEE WORK-ITEM CONTEXT'
 const REQUEST_TIMEOUT_MS = 15_000
 const USER_AGENT = 'gitee-ent-workbench/0.1'
 const MCP_USER_AGENT = 'mcp-gitee-ent workbench'
+const DESKTOP_COMPLETE_URI = 'dsh://open'
 
 interface OAuthFlow {
+  readonly state: string
   readonly clientId: string
   readonly clientSecret: string
   readonly redirectUri: string
   readonly expiresAt: number
+  readonly desktop: boolean
 }
 
 interface WorkbenchUser {
@@ -69,6 +82,7 @@ interface OAuthSession {
   readonly accessToken: string
   readonly user: WorkbenchUser
   readonly expiresAt: number
+  readonly desktop?: boolean
 }
 
 interface PersistedOAuthSessions {
@@ -238,20 +252,30 @@ function sendCallbackLanding(
   response: ServerResponse,
   location: '/?gitee-ent-workbench=oauth-success' | '/?gitee-ent-workbench=oauth-failed',
   cookies: string[] = [],
+  desktop = false,
 ): void {
-  // Commit a local document instead of an HTTP 303 redirect so the browser's
-  // follow-up navigation to `/?gitee-ent-workbench=...` starts with `Sec-Fetch-Site: same-origin`
-  // rather than retaining `cross-site` across the gitee.com redirect chain.
+  // Commit a local Web document instead of an HTTP 303 redirect so its follow-up
+  // navigation starts with `Sec-Fetch-Site: same-origin` rather than retaining
+  // `cross-site` across the gitee.com redirect chain.
+  const succeeded = location.endsWith('oauth-success')
+  const destination = desktop ? DESKTOP_COMPLETE_URI : location
+  const navigation = desktop ? '' : `<meta http-equiv="refresh" content="0;url=${destination}">`
+  const returnLink = desktop ? '点击返回 DSH 桌面端' : '如果未自动跳转请点击此处'
+  const title = desktop
+    ? succeeded ? '正在返回 DSH 桌面端…' : 'Gitee 授权未完成'
+    : '正在返回 Gitee 工作台…'
+  const message = desktop ? succeeded ? '授权已完成' : '授权未能完成' : '正在返回 Gitee 工作台'
+  const redirectScript = desktop ? '' : `<script>window.location.replace(${JSON.stringify(destination)})</script>`
   const html = `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="refresh" content="0;url=${location}">
-  <title>正在返回 Gitee 工作台…</title>
+  ${navigation}
+  <title>${title}</title>
 </head>
 <body>
-  <p>正在返回 Gitee 工作台，<a href="${location}">如果未自动跳转请点击此处</a>。</p>
-  <script>window.location.replace(${JSON.stringify(location)})</script>
+  <p>${message}，<a href="${destination}">${returnLink}</a>。</p>
+  ${redirectScript}
 </body>
 </html>`
   response.writeHead(200, {
@@ -520,6 +544,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const workItemSessionQueues = new Map<string, Promise<void>>()
   const flows = new Map<string, OAuthFlow>()
   const sessions = new Map<string, OAuthSession>()
+  let desktopOAuthResult: 'success' | 'failed' | undefined
+  const desktopHost = process.env.ELECTRON_RUN_AS_NODE === '1'
+    && /dsh-desktop-host[\\/]lib[\\/]index\.js$/u.test(process.argv[1] ?? '')
+  const desktopCallbackOrigin = `http://127.0.0.1:${String(config.desktopOAuthCallbackPort)}`
+  let desktopCallbackServer: Server | undefined
+  let desktopCallbackServerStart: Promise<void> | undefined
   const secureCookie = ctx.webServer.protocol === 'https:'
   let sessionPersistence = Promise.resolve()
 
@@ -546,14 +576,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const value = JSON.parse(persistedSessions.value) as Partial<PersistedOAuthSessions>
       if (value.version !== 1 || !Array.isArray(value.sessions)) throw new Error('Invalid OAuth session record')
       for (const entry of value.sessions) {
-        if (typeof entry?.id !== 'string' || !/^[A-Za-z0-9_-]{32,}$/.test(entry.id)) {
+        if (typeof entry?.id !== 'string' || (entry.id !== 'desktop' && !/^[A-Za-z0-9_-]{32,}$/.test(entry.id))) {
           needsSessionCleanup = true
           continue
         }
         const session = entry.session
         if (typeof session?.accessToken !== 'string' || session.accessToken.length === 0
           || !Number.isFinite(session.expiresAt) || typeof session.user?.login !== 'string'
-          || (typeof session.user.id !== 'number' && typeof session.user.id !== 'string')) {
+          || (typeof session.user.id !== 'number' && typeof session.user.id !== 'string')
+          || (entry.id === 'desktop') !== (session.desktop === true)) {
           needsSessionCleanup = true
           continue
         }
@@ -564,6 +595,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         sessions.set(entry.id, {
           accessToken: session.accessToken,
           expiresAt: session.expiresAt,
+          ...(session.desktop === true ? { desktop: true } : {}),
           user: {
             id: session.user.id,
             login: session.user.login,
@@ -604,7 +636,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   const sessionOf = async (request: IncomingMessage): Promise<{ id: string; session: OAuthSession } | undefined> => {
     const id = parseCookies(request.headers.cookie)[SESSION_COOKIE]
-    if (!id) return undefined
+    if (!id || id === 'desktop') return undefined
     const session = sessions.get(id)
     if (session === undefined) return undefined
     if (session.expiresAt <= Date.now()) {
@@ -615,8 +647,47 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return { id, session }
   }
 
-  const requireSession = async (request: IncomingMessage, response: ServerResponse): Promise<OAuthSession | undefined> => {
-    const found = await sessionOf(request)
+  const isDesktopRequest = (request: IncomingMessage, peer?: PeerScope): boolean => {
+    if (!desktopHost || peer?.principal.kind !== 'owner') return false
+    const secret = parseCookies(request.headers.cookie)['dsh-desktop-session']
+    if (typeof secret !== 'string' || request.headers.origin !== undefined || request.headers['sec-fetch-site'] !== undefined) return false
+    const authentication = (ctx as Context & {
+      'connection.authentication': {
+        authenticate: (request: {
+          headers: IncomingMessage['headers']
+          method?: string | undefined
+          url?: string | undefined
+          socket?: { readonly destroyed: boolean }
+        }) => { peer?: PeerScope; rejection?: number }
+      }
+    })['connection.authentication']
+    const admission = authentication.authenticate({
+      headers: request.headers,
+      method: request.method,
+      url: request.url,
+      socket: request.socket,
+    })
+    return 'peer' in admission && admission.peer === peer
+  }
+
+  const desktopSession = async (request: IncomingMessage, peer?: PeerScope): Promise<{ id: string; session: OAuthSession } | undefined> => {
+    if (!isDesktopRequest(request, peer)) return undefined
+    const found = Array.from(sessions).find(([, session]) => session.desktop === true)
+    if (found === undefined) return undefined
+    const [id, session] = found
+    if (session.expiresAt <= Date.now()) {
+      sessions.delete(id)
+      await persistSessions()
+      return undefined
+    }
+    return { id, session }
+  }
+
+  const sessionFor = async (request: IncomingMessage, peer?: PeerScope): Promise<{ id: string; session: OAuthSession } | undefined> =>
+    (await desktopSession(request, peer)) ?? sessionOf(request)
+
+  const requireSession = async (request: IncomingMessage, response: ServerResponse, peer?: PeerScope): Promise<OAuthSession | undefined> => {
+    const found = await sessionFor(request, peer)
     if (found !== undefined) return found.session
     sendError(response, 401, 'gitee-unauthorized', '请先使用 Gitee 授权。')
     return undefined
@@ -634,47 +705,110 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       sendMethodNotAllowed(response, 'GET')
       return
     }
-    const origin = ctx.webServer.getOrigin()
+    const origin = desktopHost && request.headers.host === new URL(desktopCallbackOrigin).host
+      ? desktopCallbackOrigin
+      : ctx.webServer.getOrigin()
+    const desktopCallback = desktopHost && request.headers.host === new URL(desktopCallbackOrigin).host
     const requestUrl = new URL(String(request.url), origin)
     const state = requestUrl.searchParams.get('state') ?? ''
     const cookieState = parseCookies(request.headers.cookie)[STATE_COOKIE] ?? ''
     const flow = flows.get(state)
     const clearState = clearCookie(STATE_COOKIE, CALLBACK_PATH, secureCookie)
 
-    if (!flow || flow.expiresAt <= Date.now() || !cookieState || !safeEqual(state, cookieState)) {
-      if (state) flows.delete(state)
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', [clearState])
+    const callbackUri = new URL(CALLBACK_PATH, origin).toString()
+    const validState = flow !== undefined && flow.redirectUri === callbackUri
+      && flow.desktop === desktopCallback && flow.expiresAt > Date.now() && safeEqual(state, flow.state)
+      && (flow.desktop || (Boolean(cookieState) && safeEqual(state, cookieState)))
+    if (!validState) {
+      if (flow !== undefined && flow.desktop === desktopCallback) flows.delete(state)
+      if (flow?.desktop && flow.expiresAt > Date.now() && desktopOAuthResult !== 'success') desktopOAuthResult = 'failed'
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', desktopCallback ? [] : [clearState], desktopCallback)
       return
     }
     flows.delete(state)
 
     const code = requestUrl.searchParams.get('code')
     if (!code || code.length > 4096 || requestUrl.searchParams.has('error')) {
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', [clearState])
+      if (flow.desktop) desktopOAuthResult = 'failed'
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop)
       return
     }
 
     try {
       const grant = await exchangeOAuthCode(flow, code)
       const user = await getGiteeUser(grant.accessToken)
-      const sessionId = randomBytes(32).toString('base64url')
+      const sessionId = flow.desktop ? 'desktop' : randomBytes(32).toString('base64url')
       const expiresAt = Date.now() + grant.expiresInMs
       for (const [id, session] of sessions) if (session.expiresAt <= Date.now()) sessions.delete(id)
-      sessions.set(sessionId, { accessToken: grant.accessToken, user, expiresAt })
+      const previousSession = sessions.get(sessionId)
+      sessions.set(sessionId, { accessToken: grant.accessToken, user, expiresAt, ...(flow.desktop ? { desktop: true } : {}) })
       try {
         await persistSessions()
       } catch {
-        sessions.delete(sessionId)
+        if (previousSession === undefined) sessions.delete(sessionId)
+        else sessions.set(sessionId, previousSession)
         throw new Error('Unable to persist OAuth session')
       }
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-success', [
+      if (flow.desktop) desktopOAuthResult = 'success'
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-success', flow.desktop ? [] : [
         clearState,
         `${SESSION_COOKIE}=${sessionId}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(Math.floor(grant.expiresInMs / 1000))}${secureCookie ? '; Secure' : ''}`,
-      ])
+      ], flow.desktop)
     } catch {
-      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', [clearState])
+      if (flow.desktop) desktopOAuthResult = 'failed'
+      sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-failed', flow.desktop ? [] : [clearState], flow.desktop)
     }
   }
+
+  const ensureDesktopCallbackServer = async (): Promise<void> => {
+    if (!desktopHost || desktopCallbackServer?.listening) return
+    if (desktopCallbackServerStart !== undefined) return desktopCallbackServerStart
+    const server = createServer((request, response) => {
+      const pathname = new URL(request.url ?? '/', desktopCallbackOrigin).pathname
+      if (pathname !== CALLBACK_PATH) {
+        response.writeHead(404, { 'Cache-Control': 'no-store' })
+        response.end()
+        return
+      }
+      if (request.method !== 'GET' || !trustedCallbackRequest(request, desktopCallbackOrigin, 'http:')) {
+        response.writeHead(403, { 'Cache-Control': 'no-store' })
+        response.end('forbidden')
+        return
+      }
+      void callback(request, response).catch(() => {
+        if (response.headersSent) response.destroy()
+        else { response.writeHead(500, { 'Cache-Control': 'no-store' }); response.end('callback failed') }
+      })
+    })
+    desktopCallbackServer = server
+    const starting = new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(config.desktopOAuthCallbackPort, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+    desktopCallbackServerStart = starting
+    try { await starting }
+    catch (error) {
+      if (desktopCallbackServer === server) desktopCallbackServer = undefined
+      throw error
+    } finally {
+      if (desktopCallbackServerStart === starting) desktopCallbackServerStart = undefined
+    }
+  }
+
+  ctx.effect(() => async () => {
+    const server = desktopCallbackServer
+    desktopCallbackServer = undefined
+    if (server === undefined) return
+    await desktopCallbackServerStart?.catch(() => {})
+    if (!server.listening) return
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => { if (error === undefined) resolve(); else reject(error) })
+      server.closeAllConnections()
+    })
+  }, 'gitee-ent-workbench: Desktop OAuth callback listener')
 
   // Top-level OAuth redirects from gitee.com arrive with `Sec-Fetch-Site: cross-site`
   // and `Sec-Fetch-Mode: navigate`, which Connection's `webserver/authorize` fence
@@ -861,16 +995,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 1 && segments[0] === 'status') {
-          const found = await sessionOf(request)
+          const found = await sessionFor(request, peer)
           const mcpTokenConfigured = (await ctx.credentials.describe(MCP_CREDENTIAL)).configured
-          const presetClientId = config.oauthClientId?.trim() || null
+          const isDesktopOwner = isDesktopRequest(request, peer)
+          const presetClientId = (isDesktopOwner
+            ? config.desktopOAuthClientId?.trim() || config.oauthClientId?.trim()
+            : config.oauthClientId?.trim()) || null
+          const presetClientSecret = isDesktopOwner
+            ? config.desktopOAuthClientSecret || config.oauthClientSecret
+            : config.oauthClientSecret
           sendJson(response, 200, {
             connected: found !== undefined,
             user: found?.session.user ?? null,
             oauthExpiresAt: found === undefined ? null : new Date(found.session.expiresAt).toISOString(),
             mcpTokenConfigured,
             oauthClientId: presetClientId,
-            oauthSecretConfigured: Boolean(config.oauthClientSecret),
+            oauthSecretConfigured: Boolean(presetClientSecret),
+            ...(isDesktopOwner ? {
+              desktop: true,
+              oauthRedirectUri: new URL(CALLBACK_PATH, desktopCallbackOrigin).toString(),
+              oauthResult: desktopOAuthResult ?? null,
+            } : { desktop: false, oauthRedirectUri: new URL(CALLBACK_PATH, origin).toString(), oauthResult: null }),
           })
           return
         }
@@ -879,8 +1024,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const body = await readJson(request)
           const bodyClientId = typeof body?.clientId === 'string' ? body.clientId.trim() : ''
           const bodyClientSecret = typeof body?.clientSecret === 'string' ? body.clientSecret : ''
-          const clientId = bodyClientId || config.oauthClientId?.trim() || ''
-          const clientSecret = bodyClientSecret || config.oauthClientSecret || ''
+          const configuredClientId = desktopHost
+            ? config.desktopOAuthClientId?.trim() || config.oauthClientId?.trim() || ''
+            : config.oauthClientId?.trim() || ''
+          const configuredClientSecret = desktopHost
+            ? config.desktopOAuthClientSecret || config.oauthClientSecret
+            : config.oauthClientSecret
+          const clientId = bodyClientId || configuredClientId
+          const clientSecret = bodyClientSecret || configuredClientSecret
           if (!clientId || !clientSecret || clientId.length > 512 || clientSecret.length > 2048) {
             sendError(response, 400, 'invalid-oauth-client', '请填写有效的 OAuth Client ID 和 Client Secret。')
             return
@@ -892,21 +1043,30 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           }
 
           const state = randomBytes(32).toString('base64url')
-          const redirectUri = new URL(CALLBACK_PATH, origin).toString()
-          flows.set(state, { clientId, clientSecret, redirectUri, expiresAt: Date.now() + FLOW_TTL_MS })
+          const desktop = isDesktopRequest(request, peer)
+          if (desktop) {
+            try { await ensureDesktopCallbackServer() }
+            catch {
+              sendError(response, 503, 'desktop-oauth-callback-unavailable', '桌面端 OAuth 回调端口不可用，请关闭占用该端口的程序后重试。')
+              return
+            }
+          }
+          const redirectUri = new URL(CALLBACK_PATH, desktop ? desktopCallbackOrigin : origin).toString()
+          flows.set(state, { state, clientId, clientSecret, redirectUri, expiresAt: Date.now() + FLOW_TTL_MS, desktop })
+          if (desktop) desktopOAuthResult = undefined
           const authorizationUrl = new URL('/oauth/authorize', GITEE_BASE)
           authorizationUrl.searchParams.set('client_id', clientId)
           authorizationUrl.searchParams.set('redirect_uri', redirectUri)
           authorizationUrl.searchParams.set('response_type', 'code')
           authorizationUrl.searchParams.set('scope', OAUTH_SCOPE)
           authorizationUrl.searchParams.set('state', state)
-          setCookie(response, STATE_COOKIE, state, CALLBACK_PATH, FLOW_TTL_MS, secureCookie)
-          sendJson(response, 200, { authorizationUrl: authorizationUrl.toString(), redirectUri })
+          if (!desktop) setCookie(response, STATE_COOKIE, state, CALLBACK_PATH, FLOW_TTL_MS, secureCookie)
+          sendJson(response, 200, { authorizationUrl: authorizationUrl.toString(), redirectUri, desktop })
           return
         }
 
         if (request.method === 'POST' && segments.length === 2 && segments[0] === 'oauth' && segments[1] === 'logout') {
-          const found = await sessionOf(request)
+          const found = await sessionFor(request, peer)
           if (found !== undefined) {
             sessions.delete(found.id)
             try {
@@ -916,14 +1076,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               throw error
             }
           }
-          sendJson(response, 200, { ok: true }, {
-            'Set-Cookie': clearCookie(SESSION_COOKIE, '/gitee-ent-workbench', secureCookie),
-          })
+          sendJson(response, 200, { ok: true }, isDesktopRequest(request, peer)
+            ? {}
+            : { 'Set-Cookie': clearCookie(SESSION_COOKIE, '/gitee-ent-workbench', secureCookie) })
           return
         }
 
         if (request.method === 'GET' && segments.length === 1 && segments[0] === 'enterprises') {
-          const session = await requireSession(request, response)
+          const session = await requireSession(request, response, peer)
           if (session === undefined) return
           const page = parsePage(requestUrl.searchParams.get('page'), 1, Number.MAX_SAFE_INTEGER)
           const perPage = parsePage(requestUrl.searchParams.get('per_page'), 20, 100)
@@ -933,7 +1093,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'POST' && segments.length === 1 && segments[0] === 'mcp-credential') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const body = await readJson(request)
           const token = typeof body?.token === 'string' ? body.token.trim() : ''
           if (!token || token.length > 4096) {
@@ -946,14 +1106,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'DELETE' && segments.length === 1 && segments[0] === 'mcp-credential') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           await ctx.credentials.unset(MCP_CREDENTIAL)
           sendJson(response, 200, { configured: (await ctx.credentials.describe(MCP_CREDENTIAL)).configured })
           return
         }
 
         if (request.method === 'GET' && segments.length === 3 && segments[0] === 'enterprises' && segments[2] === 'programs') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           if (enterpriseId === undefined) {
             sendError(response, 400, 'invalid-enterprise-id', 'enterpriseId 必须是正整数。')
@@ -972,7 +1132,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 2 && segments[0] === 'enterprises' && segments[1] === 'issues') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(requestUrl.searchParams.get('enterprise_id') ?? '')
           if (enterpriseId === undefined) {
             sendError(response, 400, 'invalid-enterprise-id', 'enterprise_id 必须是正整数。')
@@ -994,7 +1154,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 1 && segments[0] === 'issue-types') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(requestUrl.searchParams.get('enterprise_id') ?? '')
           if (enterpriseId === undefined) {
             sendError(response, 400, 'invalid-enterprise-id', 'enterprise_id 必须是正整数。')
@@ -1012,7 +1172,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 3 && segments[0] === 'enterprises'
           && segments[2] === 'issue-states') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const issueTypeId = parseIdentifier(requestUrl.searchParams.get('issue_type_id') ?? '')
           if (enterpriseId === undefined || issueTypeId === undefined) {
@@ -1028,7 +1188,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 1 && segments[0] === 'user') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const credential = await requireMcpToken(response)
           if (credential === undefined) return
           const user = await mcpEnterpriseRead('/users', credential.value)
@@ -1038,7 +1198,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 3 && segments[0] === 'enterprises'
           && segments[2] === 'members') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           if (enterpriseId === undefined) {
             sendError(response, 400, 'invalid-enterprise-id', 'enterpriseId 必须是正整数。')
@@ -1056,7 +1216,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 4 && segments[0] === 'enterprises' && segments[2] === 'programs') {
-          const session = await requireSession(request, response)
+          const session = await requireSession(request, response, peer)
           if (session === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const programId = parseIdentifier(segments[3] ?? '')
@@ -1081,7 +1241,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 5 && segments[0] === 'enterprises'
           && segments[2] === 'programs' && segments[4] === 'overview') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const programId = parseIdentifier(segments[3] ?? '')
           if (enterpriseId === undefined || programId === undefined) {
@@ -1097,7 +1257,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 5 && segments[0] === 'enterprises'
           && segments[2] === 'programs' && segments[4] === 'issues') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const programId = parseIdentifier(segments[3] ?? '')
           if (enterpriseId === undefined || programId === undefined) {
@@ -1147,7 +1307,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 6 && segments[0] === 'enterprises'
           && segments[2] === 'issues' && segments[4] === 'detail') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const issueId = segments[3] ?? ''
           const section = segments[5]
@@ -1177,7 +1337,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
         if (request.method === 'GET' && segments.length === 5 && segments[0] === 'enterprises'
           && segments[2] === 'issues' && segments[4] === 'detail') {
-          if (await requireSession(request, response) === undefined) return
+          if (await requireSession(request, response, peer) === undefined) return
           const enterpriseId = parseIdentifier(segments[1] ?? '')
           const issueId = segments[3] ?? ''
           if (enterpriseId === undefined || !/^[A-Za-z0-9_-]{1,100}$/.test(issueId)) {
@@ -1216,13 +1376,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       } catch (error) {
         const failure = asApiFailure(error)
         if (failure.code === 'gitee-oauth-invalid') {
-          const found = await sessionOf(request)
+          const found = await sessionFor(request, peer)
           if (found !== undefined) {
             sessions.delete(found.id)
             await persistSessions()
-            sendError(response, failure.status, failure.code, failure.message, {
-              'Set-Cookie': clearCookie(SESSION_COOKIE, '/gitee-ent-workbench', secureCookie),
-            })
+            sendError(response, failure.status, failure.code, failure.message, isDesktopRequest(request, peer)
+              ? {}
+              : { 'Set-Cookie': clearCookie(SESSION_COOKIE, '/gitee-ent-workbench', secureCookie) })
             return
           }
         }
