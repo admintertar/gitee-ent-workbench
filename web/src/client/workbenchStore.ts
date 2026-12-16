@@ -199,7 +199,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     readonly workItemId: number | string
     readonly context: string
     readonly workspaceId: WorkspaceId
+    readonly draftId: string
+    readonly stopDiscard: () => void
   }>()
+  // The native composer can reuse one blank session across work-item selections.
+  let preparingComposer = Promise.resolve()
   const pendingForkBindings = new Map<SessionId, Promise<void>>()
   const boundForkSessions = new Set<SessionId>()
   let disposed = false
@@ -499,6 +503,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
           perPage: DEFAULT_ISSUES_PER_PAGE,
           search: state.issueQuery,
           ...(state.categoryFilter === 'all' ? {} : { category: state.categoryFilter }),
+          ...(state.assigneeFilter ? { assigneeId: state.assigneeFilter } : {}),
+          ...(state.stateFilter ? { stateIds: state.stateFilter } : {}),
         }),
       ])
       if (disposed || issueRevision !== issueQueryRevision) return
@@ -1013,10 +1019,14 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     return sessionId
   }
 
-  const createWorkItemComposerSession = async (workItemId: number | string): Promise<SessionId> => {
+  /** Prepare the Host context before the native composer can send its first prompt. */
+  const createWorkItemComposerSession = async (workItemId: number | string, signal?: AbortSignal): Promise<SessionId> => {
     const active = state.activeProject
     if (active === undefined) throw new Error('尚未选择 Gitee 项目。')
+    const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
+    const repositories = state.projectData?.repositories ?? []
     const workspace = await bridge.createWorkspace({ path: active.binding.localRootPath })
+    signal?.throwIfAborted()
     const binding = {
       ...active.binding,
       localRootPath: workspace.path || active.binding.localRootPath,
@@ -1029,21 +1039,56 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       activeProject: { ...previous.activeProject, binding },
     })
     const sessionId = await bridge.connectWorkspace(workspace.workspaceId)
-    const item = state.issuePage?.issues.find(issue => String(issue.id) === String(workItemId))
+    signal?.throwIfAborted()
     const context = item === undefined ? '' : buildWorkItemPrompt({
       enterpriseName: active.enterprise.name,
       programName: active.program.name,
       localRootPath: binding.localRootPath,
-      repositories: state.projectData?.repositories ?? [],
+      repositories,
       item,
     })
-    pendingWorkItemComposerBindings.set(sessionId, {
+    const draft = {
       enterpriseId: active.enterprise.id,
       programId: active.program.id,
       workItemId,
-      context,
-      workspaceId: workspace.workspaceId,
+      sessionId,
+      draftId: crypto.randomUUID(),
+    }
+    const pending = {
+      ...draft, context, workspaceId: workspace.workspaceId,
+      stopDiscard: () => signal?.removeEventListener('abort', discard),
+    }
+    const discard = () => {
+      if (pendingWorkItemComposerBindings.get(sessionId) === pending) pendingWorkItemComposerBindings.delete(sessionId)
+      void bridge.api.discardWorkItemSessionDraft(draft).catch(error => {
+        patchState({ error: toWorkbenchFailure(error) })
+      })
+    }
+
+    // A late POST for an abandoned item must never replace the visible draft.
+    const prepare = preparingComposer.then(async () => {
+      signal?.throwIfAborted()
+      await bridge.api.getOrCreateWorkItemSession({
+        ...draft,
+        context,
+        workspaceId: workspace.workspaceId,
+        ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
+        activate: false,
+      })
     })
+    preparingComposer = prepare.catch(() => {})
+    try {
+      await prepare
+    } catch (error) {
+      discard()
+      throw error
+    }
+    if (signal?.aborted || disposed) {
+      discard()
+      throw new DOMException('工作项草稿已关闭。', 'AbortError')
+    }
+    pendingWorkItemComposerBindings.set(sessionId, pending)
+    signal?.addEventListener('abort', discard, { once: true })
     return sessionId
   }
 
@@ -1073,10 +1118,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       workspaceId: sessionWorkspaceId,
       context,
+      ...(pending === undefined ? {} : { draftId: pending.draftId }),
       ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
       activate: true,
     })
-    pendingWorkItemComposerBindings.delete(sessionId)
+    // Host activation must finish before cleanup can remove the draft.
+    pending?.stopDiscard()
+    if (pendingWorkItemComposerBindings.get(sessionId) === pending) pendingWorkItemComposerBindings.delete(sessionId)
     patchState(previous => ({
       ...previous,
       workItemSessions: {

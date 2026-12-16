@@ -16,6 +16,7 @@ const workItemSessionSchema = z.object({
   programId: z.number().int().positive(),
   workItemId: z.union([z.number().int(), z.string()]),
   sessionId: z.string().min(1),
+  draftId: z.string().optional(),
   context: z.string().optional(),
   summary: workItemSessionSummarySchema.optional(),
   active: z.boolean().default(true),

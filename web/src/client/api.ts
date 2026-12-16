@@ -124,7 +124,15 @@ export interface WorkbenchApiClient {
     context: string
     summary?: import('./types.ts').WorkItemSessionSummary
     activate?: boolean
+    draftId?: string
   }): Promise<{ sessionId: string; existing: boolean }>
+  discardWorkItemSessionDraft(input: {
+    enterpriseId: number
+    programId: number
+    workItemId: number | string
+    sessionId: string
+    draftId: string
+  }): Promise<{ ok: true }>
   listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
     bindings: Array<{ workItemId: number | string; sessionId: string; summary?: import('./types.ts').WorkItemSessionSummary }>
   }>
@@ -261,6 +269,11 @@ export function createWorkbenchApi(): WorkbenchApiClient {
     getOrCreateWorkItemSession: input => requestJson('/work-item-session', {
       method: 'POST',
       body: JSON.stringify(input),
+    }),
+    discardWorkItemSessionDraft: input => requestJson('/work-item-session', {
+      method: 'DELETE',
+      body: JSON.stringify(input),
+      keepalive: true,
     }),
     listWorkItemSessions: (enterpriseId, programId) => requestJson(
       `/enterprises/${enterpriseId}/work-item-sessions?${queryString({ program_id: programId })}`,

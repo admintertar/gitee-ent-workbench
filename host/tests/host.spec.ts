@@ -375,6 +375,55 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
+  it('refreshes the same draft binding and discards only its current inactive version', async () => {
+    const fixture = await boot()
+    try {
+      const endpoint = `${fixture.origin}/gitee-ent-workbench/api/work-item-session`
+      const key = { enterpriseId: 11, programId: 22, workItemId: 45, sessionId: 'reused-session' }
+      const post = (fields: Record<string, unknown>) => requestJson(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...key, workspaceId: 'workspace-test', ...fields }),
+      })
+      const discard = async (draftId: string, workItemId = key.workItemId) => {
+        const result = await requestJson(endpoint, {
+          method: 'DELETE',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...key, workItemId, draftId }),
+        })
+        expect(result.response.status).toBe(200)
+        expect(result.value).toEqual({ ok: true })
+      }
+      const prompt = () => fixture.promptContexts.get('gitee-ent-workbench:work-item')?.text({
+        agent: { session: { id: key.sessionId } },
+      })
+      const summary = { ident: 'REQ-45', title: 'Updated title', category: 'requirement', typeLabel: '需求', stateName: '进行中' }
+      const draft = { activate: false, draftId: 'draft-1', context: 'first context', summary: { ...summary, title: 'Original title' } }
+      await post(draft)
+      expect(prompt()).toBe('first context')
+      await post({ ...draft, draftId: 'draft-2', context: 'second context', summary })
+      await discard('draft-1')
+      await discard('draft-2', 46)
+      expect(prompt()).toBe('second context')
+      await discard('draft-2')
+      await discard('draft-2')
+      expect(prompt()).toBe('')
+
+      await post(draft)
+      await post({ ...draft, draftId: 'draft-3', context: 'third context', summary })
+      await post({ activate: true, draftId: 'draft-3' })
+      await post(draft)
+      await discard('draft-3')
+      expect(prompt()).toBe('third context')
+      const listed = await requestJson<{ bindings: unknown[] }>(
+        `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`,
+      )
+      expect(listed.value.bindings).toEqual([{ workItemId: key.workItemId, sessionId: key.sessionId, summary }])
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('persists work-item context with its session and lists project bindings', async () => {
     const fixture = await boot()
     try {
@@ -403,6 +452,16 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(created.response.status).toBe(200)
       expect(created.value.sessionId).toBe('session-test')
 
+      const reused = await requestJson<{ sessionId: string; existing: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/work-item-session`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enterpriseId: 11, programId: 22, workItemId: 44, workspaceId: 'workspace-test', activate: false }),
+        },
+      )
+      expect(reused.value).toEqual({ sessionId: 'session-test', existing: true })
+
       const listed = await requestJson<{ bindings: Array<{ workItemId: number; sessionId: string; summary?: unknown }> }>(
         `${fixture.origin}/gitee-ent-workbench/api/enterprises/11/work-item-sessions?program_id=22`,
       )
@@ -421,6 +480,50 @@ describe('Gitee Enterprise workbench Host', () => {
       }])
       const promptContext = fixture.promptContexts.get('gitee-ent-workbench:work-item')
       expect(promptContext?.text({ agent: { session: { id: 'session-test' } } })).toContain('support OAuth login')
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
+  it('uses the default work-item prompt for missing or blank context and preserves custom context', async () => {
+    const fixture = await boot()
+    try {
+      const endpoint = `${fixture.origin}/gitee-ent-workbench/api/work-item-session`
+      const promptContext = fixture.promptContexts.get('gitee-ent-workbench:work-item')
+      expect(promptContext).toBeDefined()
+
+      const bind = async (sessionId: string, context?: string) => {
+        const payload = {
+          enterpriseId: 11,
+          programId: 22,
+          workItemId: 45,
+          sessionId,
+          workspaceId: 'workspace-test',
+          ...(context === undefined ? {} : { context }),
+        }
+        const result = await requestJson<{ sessionId: string }>(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        expect(result.response.status).toBe(200)
+        return promptContext!.text({ agent: { session: { id: result.value.sessionId } } })
+      }
+
+      for (const [sessionId, context] of [
+        ['gitee-workitem-omitted-context', undefined],
+        ['gitee-workitem-empty-context', ''],
+        ['gitee-workitem-whitespace-context', ' \t\n '],
+      ] as const) {
+        const prompt = await bind(sessionId, context)
+        expect(prompt).toContain('This DSH session is bound to a Gitee Enterprise work item.')
+        expect(prompt).toContain('Enterprise ID: 11')
+        expect(prompt).toContain('Program ID: 22')
+        expect(prompt).toContain('Work item ID: 45')
+      }
+
+      const customContext = '  Gitee work item REQ-45: first-message details  '
+      expect(await bind('gitee-workitem-custom-context', customContext)).toBe(customContext)
     } finally {
       await fixture.context.fiber.dispose()
     }

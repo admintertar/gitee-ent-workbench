@@ -478,7 +478,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         .map(key => sessionBindings.table('bindings').get(key))
         .find(binding => binding?.sessionId === sessionId)
       if (record === undefined) return ''
-      return record.context ?? [
+      const savedContext = record.context
+      if (savedContext?.trim()) return savedContext
+      return [
         'This DSH session is bound to a Gitee Enterprise work item.',
         `Enterprise ID: ${record.enterpriseId}`,
         `Program ID: ${record.programId}`,
@@ -720,7 +722,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           return
         }
 
-        if (request.method === 'POST' && segments.length === 1 && segments[0] === 'work-item-session') {
+        if ((request.method === 'POST' || request.method === 'DELETE')
+          && segments.length === 1 && segments[0] === 'work-item-session') {
           const body = await readJson(request)
           const enterpriseId = parseIdentifier(String(body?.enterpriseId ?? ''))
           const programId = parseIdentifier(String(body?.programId ?? ''))
@@ -731,12 +734,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             sendError(response, 400, 'invalid-work-item', '企业、项目和工作项 ID 必须有效。')
             return
           }
-          const requestedSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+          let sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+          const draftId = typeof body?.draftId === 'string' ? body.draftId.trim() || undefined : undefined
+          const discard = request.method === 'DELETE'
+          if (discard && (!sessionId || !draftId)) {
+            sendError(response, 400, 'invalid-work-item-draft', '取消工作项草稿需要有效的会话和草稿 ID。')
+            return
+          }
           const activate = body?.activate !== false
-          const key = workItemSessionKey(enterpriseId, programId, workItemId, requestedSessionId)
-          const queueKey = requestedSessionId
-            ? `session:${enterpriseId}:${programId}:${requestedSessionId}`
-            : key
           const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : ''
           const summaryResult = body?.summary === undefined ? undefined : workItemSessionSummarySchema.safeParse(body.summary)
           if (summaryResult && !summaryResult.success) {
@@ -744,67 +749,81 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             return
           }
           const summary = summaryResult?.data
-          if (!workspaceId) {
+          if (!discard && !workspaceId) {
             sendError(response, 400, 'workspace-required', '创建工作项会话需要有效的 DSH Workspace。')
             return
           }
-          const previous = workItemSessionQueues.get(queueKey) ?? Promise.resolve()
+          const bindings = sessionBindings.table('bindings')
+          let key = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
+          if (!sessionId) {
+            // Older clients and records used a work-item-only key.
+            const legacy = bindings.get(key)
+            if (legacy !== undefined) {
+              sessionId = legacy.sessionId
+            } else {
+              const sessionController = (ctx as Context & {
+                sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
+              }).sessionController
+              const created = await sessionController.create({
+                workspaceId: workspaceId as never,
+                sessionId: `gitee-workitem-${createHash('sha256').update(key).digest('hex')}`,
+              })
+              sessionId = created.sessionId
+              key = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
+            }
+          }
+          const previous = workItemSessionQueues.get(sessionId) ?? Promise.resolve()
           let release!: () => void
           const queued = new Promise<void>((resolve) => { release = resolve })
           const chain = previous.then(() => queued)
-          workItemSessionQueues.set(queueKey, chain)
+          workItemSessionQueues.set(sessionId, chain)
           await previous
           try {
-            const existing = sessionBindings.table('bindings').get(key)
+            const existing = bindings.get(key)
+            if (discard) {
+              if (existing?.active === false && existing.draftId === draftId) {
+                await bindings.delete(key)
+              }
+              sendJson(response, 200, { ok: true })
+              return
+            }
+            const bindingFields = {
+              active: activate,
+              draftId: activate ? undefined : draftId,
+              ...(typeof body?.context === 'string' ? { context: body.context } : {}),
+              ...(summary === undefined ? {} : { summary }),
+              updatedAt: new Date().toISOString(),
+            }
             if (existing !== undefined) {
-              if (activate && existing.active === false) {
-                await sessionBindings.table('bindings').put(key, {
-                  ...existing,
-                  active: true,
-                  ...(typeof body?.context === 'string' ? { context: body.context } : {}),
-                  ...(summary === undefined ? {} : { summary }),
-                  updatedAt: new Date().toISOString(),
-                })
+              if (existing.active === false) {
+                await bindings.put(key, { ...existing, ...bindingFields })
               }
               sendJson(response, 200, { sessionId: existing.sessionId, existing: true })
               return
             }
-            if (!activate && requestedSessionId) {
-              for (const existingKey of sessionBindings.table('bindings').keys()) {
-                const record = sessionBindings.table('bindings').get(existingKey)
-                if (record === undefined) continue
-                if (record.sessionId === requestedSessionId && record.active === false) {
-                  await sessionBindings.table('bindings').delete(existingKey)
+            if (!activate) {
+              for (const existingKey of bindings.keys()) {
+                const record = bindings.get(existingKey)
+                if (record?.sessionId === sessionId && record.active === false) {
+                  await bindings.delete(existingKey)
                 }
               }
             }
-          const sessionController = (ctx as Context & {
-            sessionController: { create(request: { workspaceId: never; sessionId?: string }): Promise<{ sessionId: string }> }
-          }).sessionController
-          const sessionId = requestedSessionId || (await sessionController.create({
-            workspaceId: workspaceId as never,
-            sessionId: `gitee-workitem-${createHash('sha256').update(key).digest('hex')}`,
-          })).sessionId
-          const recordKey = workItemSessionKey(enterpriseId, programId, workItemId, sessionId)
-          const record = {
-            enterpriseId,
-            programId,
-            workItemId,
-            sessionId,
-            active: activate,
-            ...(typeof body?.context === 'string' ? { context: body.context } : {}),
-            ...(summary === undefined ? {} : { summary }),
-            updatedAt: new Date().toISOString(),
-          }
-          await sessionBindings.table('bindings').put(recordKey, record)
-          sendJson(response, 200, { sessionId, existing: false })
-          return
+            await bindings.put(key, {
+              enterpriseId,
+              programId,
+              workItemId,
+              sessionId,
+              ...bindingFields,
+            })
+            sendJson(response, 200, { sessionId, existing: false })
+            return
           } catch (error) {
             console.error('Gitee work item session binding failed:', error)
             throw error
           } finally {
             release()
-            if (workItemSessionQueues.get(queueKey) === chain) workItemSessionQueues.delete(queueKey)
+            if (workItemSessionQueues.get(sessionId) === chain) workItemSessionQueues.delete(sessionId)
           }
         }
 

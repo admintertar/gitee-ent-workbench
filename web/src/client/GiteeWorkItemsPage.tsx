@@ -1,5 +1,5 @@
 /** Work-item list for one of the three category panels. */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, Input, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -27,6 +27,32 @@ interface FilterOption {
 
 function EmptyConversationView(_props: ConversationViewsProps) {
   return null
+}
+
+/** A native send may still be waiting for the Host when the panel closes. */
+function releaseComposer(reference: SessionReference, onSent: () => Promise<void>, draft: AbortController): Promise<void> {
+  const { ctx, session } = reference.binding
+  const input = ctx.get('conversation')?.input.for(ctx).state
+  const isSubmitting = () => {
+    const phase = input?.getSnapshot().phase
+    return phase === 'sending' || phase === 'submitting' || phase === 'adjudicating'
+  }
+  const finish = async () => {
+    if (session.getSnapshot().promptAttempted) await onSent()
+    else draft.abort()
+    reference.release()
+  }
+  if (input === undefined || !isSubmitting()) return finish()
+  return new Promise(resolve => {
+    let stop = () => {}
+    const settle = () => {
+      if (isSubmitting()) return
+      stop()
+      void finish().finally(resolve)
+    }
+    stop = input.subscribe(settle)
+    settle()
+  })
 }
 
 function WorkItemFilter({ label, allLabel, value, options, onChange }: {
@@ -78,11 +104,17 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const listRef = useRef<HTMLDivElement>(null)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
-  const [composerSession, setComposerSession] = useState<{ readonly id: import('@deepseek-ai/dsh-session/types').SessionId; readonly reference: SessionReference }>()
+  const [composerSession, setComposerSession] = useState<{
+    readonly workItemId: number | string
+    readonly reference: SessionReference
+    readonly onSent: () => void
+  }>()
   const [composerError, setComposerError] = useState<string>()
   const [composerGeneration, setComposerGeneration] = useState(0)
+  const composerRelease = useRef<Promise<void>>(Promise.resolve())
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
+  const workItemId = selectedItem?.id
   const detailed = snap.workItemDetail?.workItemId !== undefined
     && String(snap.workItemDetail.workItemId) === String(snap.selectedWorkItemId)
     ? snap.workItemDetail.detail
@@ -99,34 +131,48 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
 
   useEffect(() => {
     setComposerSession(undefined)
-    if (selectedItem === undefined) return
-    let alive = true
-    let reference: SessionReference | undefined
-    void store.createWorkItemComposerSession(selectedItem.id).then(id => {
-      if (!alive) return
-      reference = bridge.retainSession?.(id)
-      if (reference === undefined) throw new Error('当前 DSH 无法保留新会话。')
-      setComposerSession({ id, reference })
-    }).catch((error: unknown) => {
-      if (alive) setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
-    })
-    return () => { alive = false; reference?.release() }
-  }, [bridge, composerGeneration, selectedItem?.id, store, t])
-
-  const onComposerSent = useCallback((sessionId: import('@deepseek-ai/dsh-session/types').SessionId) => {
-    if (selectedItem === undefined) return
     setComposerError(undefined)
-    void store.bindWorkItemSession(selectedItem.id, sessionId).then(() => {
-      bridge.openSession(sessionId)
-      bridge.selectPanel(null)
-      setComposerSession(undefined)
-      setComposerGeneration(value => value + 1)
+    if (workItemId === undefined) return
+    const draft = new AbortController()
+    let alive = true
+    let release = () => draft.abort()
+    const showError = (error: unknown) => {
+      if (alive) setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
+    }
+    const create = async () => {
+      await composerRelease.current
+      draft.signal.throwIfAborted()
+      return store.createWorkItemComposerSession(workItemId, draft.signal)
+    }
+    void create().then(id => {
+      if (!alive) return
+      const reference = bridge.retainSession?.(id)
+      if (reference === undefined) throw new Error('当前 DSH 无法保留新会话。')
+      let bindAttempt: Promise<void> | undefined
+      const onSent = (): Promise<void> => {
+        if (bindAttempt !== undefined) return bindAttempt
+        bindAttempt = store.bindWorkItemSession(workItemId, id).then(() => {
+          if (!alive) return
+          bridge.openSession(id)
+          bridge.selectPanel(null)
+          setComposerSession(undefined)
+          setComposerGeneration(value => value + 1)
+        }).catch(showError)
+        return bindAttempt
+      }
+      release = () => {
+        composerRelease.current = releaseComposer(reference, onSent, draft)
+      }
+      setComposerSession({ workItemId, reference, onSent })
     }).catch((error: unknown) => {
-      setComposerError(error instanceof Error ? error.message : t('workItemSessionStartFailed'))
+      draft.abort()
+      showError(error)
     })
-  }, [bridge, selectedItem, store, t])
-
-
+    return () => {
+      alive = false
+      release()
+    }
+  }, [bridge, composerGeneration, workItemId, store, t])
 
   useEffect(() => {
     void store.loadWorkItemFilterData()
@@ -284,10 +330,10 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                         : <DetailRecords value={snap.workItemDetail?.operationLogs} emptyLabel={t('workItemNoActivity')} />}
           <div className={css.detailComposer}>
             {composerError ? <p className={css.composerError} role="alert">{composerError}</p> : null}
-            {composerSession ? <SessionProvider session={composerSession.reference}>
-              {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: onComposerSent })
-                : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: onComposerSent })
-                  : renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.bug, { onSent: onComposerSent })}
+            {composerSession?.workItemId === selectedItem.id ? <SessionProvider session={composerSession.reference}>
+              {category === 'requirement' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.requirement, { onSent: composerSession.onSent })
+                : category === 'task' ? renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.task, { onSent: composerSession.onSent })
+                  : renderSlot(WORK_ITEM_SESSION_SCOPE_SLOTS.bug, { onSent: composerSession.onSent })}
               {renderFactorySlot('conversation.content', {
                 variant: 'embedded', phase: 'active', hero: false,
                 onWorkspaceSelected: async () => {},

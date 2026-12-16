@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { useEffect, useState, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionListState, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionListState, SessionReference, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -13,6 +13,7 @@ import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../sr
 import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
 import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
+import { GiteeTasksPage } from '../src/client/GiteeWorkItemsPage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
 import { buildWorkItemPrompt, classifyWorkItemCategory } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
@@ -361,6 +362,211 @@ describe('gitee-ent-workbench-web', () => {
 
     expect(String(fetchMock.mock.calls[1]?.[0]))
       .toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&category=bug&assignee_id=7&issue_state_ids=900')
+  })
+
+  async function createComposerStore() {
+    savePersistedState({
+      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
+      bindings: {
+        '11:22': {
+          enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform',
+          workspaceId: 'ws-1', updatedAt: '2026-12-11T05:00:00.000Z',
+        },
+      },
+    })
+    const createBinding = vi.fn<WorkbenchBridge['api']['getOrCreateWorkItemSession']>(async input => ({
+      sessionId: input.sessionId, existing: input.activate === true,
+    }))
+    const discardDraft = vi.fn<WorkbenchBridge['api']['discardWorkItemSessionDraft']>().mockResolvedValue({ ok: true })
+    const api: WorkbenchBridge['api'] = {
+      ...createWorkbenchApi(),
+      getStatus: async () => ({
+        connected: true, user: { id: 7, login: 'alice', name: 'Alice' }, oauthExpiresAt: null, mcpTokenConfigured: true,
+      }),
+      loadProject: async () => ({
+        program: { id: 22, name: 'Unified Platform', raw: {} }, repositories: [], loadedAt: '', cached: false,
+      }),
+      listIssues: async () => ({
+        issues: [{
+          id: 45, ident: 'TASK-45', title: 'Prepare composer context', description: 'Context details',
+          category: 'task', typeLabel: '任务', stateName: '进行中', labels: [], raw: {},
+        }],
+        page: 1, perPage: 20, hasMore: false, loadedAt: '', cached: false,
+      }),
+      listWorkItemSessions: async () => ({ bindings: [] }),
+      getWorkItemDetail: async () => ({
+        detail: {}, children: [], childrenCount: 0, relatedIssues: [], pullRequests: [], attachments: [], notes: [], operationLogs: [],
+      }),
+      listEnterpriseMembers: async () => ({ members: [], cached: false }),
+      listIssueTypes: async () => ({ types: [], cached: false }),
+      getOrCreateWorkItemSession: createBinding,
+      discardWorkItemSessionDraft: discardDraft,
+    }
+    const release = vi.fn()
+    const bridge = makeBridge({
+      api,
+      retainSession: sessionId => ({
+        sessionId, release,
+        binding: { session: { getSnapshot: () => ({ promptAttempted: false }) }, ctx: { get: () => undefined } },
+      } as SessionReference),
+    })
+    const store = createWorkbenchStore(bridge)
+    await store.bootstrap()
+    return { store, bridge, release, createBinding, discardDraft }
+  }
+
+  it('pre-binds a work-item composer before exposing it and activates after its first prompt', async ({ onTestFinished }) => {
+    const { store, createBinding, discardDraft } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    const controller = new AbortController()
+    let resolvePrebind!: () => void
+    const prebindGate = new Promise<void>(resolve => { resolvePrebind = resolve })
+    createBinding.mockImplementationOnce(async input => {
+      await prebindGate
+      return { sessionId: input.sessionId, existing: false }
+    })
+    const exposeComposer = vi.fn((sessionId: SessionId) => sessionId)
+    const created = store.createWorkItemComposerSession(45, controller.signal).then(exposeComposer)
+    await vi.waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
+    expect(exposeComposer).not.toHaveBeenCalled()
+    const binding = {
+      enterpriseId: 11, programId: 22, workItemId: 45, sessionId: 'session-new', workspaceId: 'ws-1',
+      context: expect.stringContaining('TASK-45'),
+    }
+    expect(createBinding.mock.calls[0]?.[0]).toMatchObject({ ...binding, activate: false })
+
+    resolvePrebind()
+    const sessionId = await created
+    expect(exposeComposer).toHaveBeenCalledWith('session-new')
+    expect(store.getSnapshot().workItemSessions).toEqual({})
+    await store.bindWorkItemSession(45, sessionId)
+    expect(createBinding).toHaveBeenCalledTimes(2)
+    expect(createBinding.mock.calls[1]?.[0]).toMatchObject({ ...binding, activate: true })
+    expect(store.getSnapshot().workItemSessions['45']).toEqual([sessionId])
+    controller.abort()
+    expect(discardDraft).not.toHaveBeenCalled()
+  })
+
+  it('removes the pending composer binding when Host pre-binding fails', async ({ onTestFinished }) => {
+    const { store, createBinding } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    createBinding.mockRejectedValueOnce(new Error('Host pre-bind failed'))
+    await expect(store.createWorkItemComposerSession(45)).rejects.toThrow('Host pre-bind failed')
+    expect(store.getSnapshot().workItemSessions).toEqual({})
+    await store.bindWorkItemSession(46, 'session-new' as SessionId)
+    expect(createBinding.mock.calls.map(([input]) => input)).toMatchObject([
+      { workItemId: 45, sessionId: 'session-new', activate: false },
+      { workItemId: 46, sessionId: 'session-new', activate: true },
+    ])
+  })
+
+  it('discards only the prepared draft when closing an unsent work-item composer', async ({ onTestFinished }) => {
+    const { store, createBinding, discardDraft } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    const controller = new AbortController()
+    const sessionId = await store.createWorkItemComposerSession(45, controller.signal)
+    const prepared = createBinding.mock.calls[0]?.[0]
+    expect(prepared).toMatchObject({ activate: false, draftId: expect.stringMatching(/\S/) })
+    expect(discardDraft).not.toHaveBeenCalled()
+    controller.abort()
+    await vi.waitFor(() => { expect(discardDraft).toHaveBeenCalledOnce() })
+    expect(discardDraft.mock.calls[0]).toStrictEqual([{
+      enterpriseId: 11, programId: 22, workItemId: 45, sessionId, draftId: prepared?.draftId,
+    }])
+    expect(store.getSnapshot().workItemSessions).toEqual({})
+  })
+
+  it('waits for pre-binding on the task page and releases the unsent draft on close', async ({ onTestFinished }) => {
+    const { store, bridge, release, createBinding, discardDraft } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    let finishPrebind!: () => void
+    createBinding.mockReturnValueOnce(new Promise(resolve => {
+      finishPrebind = () => resolve({ sessionId: 'session-new', existing: false })
+    }))
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null,
+      renderFactorySlot: name => name === 'conversation.content' ? <button>Send prompt</button> : null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+    await waitFor(() => { expect(createBinding).toHaveBeenCalledOnce() })
+    const prepared = createBinding.mock.calls[0]?.[0]
+    expect(prepared).toMatchObject({ workItemId: 45, activate: false })
+    expect(screen.queryByRole('button', { name: 'Send prompt' })).toBeNull()
+
+    await act(async () => { finishPrebind() })
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    expect(panel.getByRole('button', { name: 'Send prompt' })).toBeTruthy()
+    fireEvent.click(panel.getByRole('button', { name: zh.workItemCloseDetails }))
+    expect(release).toHaveBeenCalledOnce()
+    expect(discardDraft).toHaveBeenCalledWith(expect.objectContaining({ draftId: prepared?.draftId, workItemId: 45 }))
+    expect(createBinding).toHaveBeenCalledOnce()
+  })
+
+  it('keeps assignee and state filters on five-minute project refreshes', async () => {
+    vi.useFakeTimers()
+    savePersistedState({
+      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
+      bindings: { '11:22': { enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform', workspaceId: 'ws-1', updatedAt: '2026-12-11T05:00:00.000Z' } },
+    })
+    const issueQueries: URL[] = []
+    let filteredIssue = {
+      id: 3, ident: 'TASK-ME', title: 'My filtered task', assignee: { id: 7 },
+      issue_type: { category: 'task', title: '任务' }, issue_state: { id: 900, title: '处理中' },
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === '/gitee-ent-workbench/api/status') return makeJsonResponse({ connected: true, user: { id: 7, name: 'Alice' }, mcpTokenConfigured: true })
+      if (url.pathname === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({
+        program: { id: 22, name: 'Unified Platform' }, repositories: [], overview: {}, loadedAt: '2026-12-11T05:00:00.000Z', cached: false,
+      })
+      if (url.pathname === '/gitee-ent-workbench/api/enterprises/11/work-item-sessions') return makeJsonResponse({ bindings: [] })
+      if (url.pathname === '/gitee-ent-workbench/api/enterprises/11/programs/22/issues') {
+        issueQueries.push(url)
+        const filtered = url.searchParams.get('assignee_id') === '7' && url.searchParams.get('issue_state_ids') === '900'
+        return makeJsonResponse({ issues: filtered ? [filteredIssue] : [], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-16T00:00:00.000Z', cached: false })
+      }
+      if (url.pathname === '/gitee-ent-workbench/api/enterprises/11/members') return makeJsonResponse({ members: [] })
+      if (url.pathname === '/gitee-ent-workbench/api/issue-types') return makeJsonResponse({ types: [] })
+      throw new Error('Unexpected fetch: ' + url.pathname + url.search)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const store = createWorkbenchStore(makeBridge())
+    try {
+      await store.bootstrap()
+      store.setAssigneeFilter('7')
+      await vi.waitFor(() => { expect(store.getSnapshot().issuePage?.issues).toEqual([]) })
+      expect(issueQueries.at(-1)?.searchParams.get('assignee_id')).toBe('7')
+      store.setStateFilter('900')
+      await vi.waitFor(() => {
+        expect(store.getSnapshot().issuePage?.issues).toMatchObject([{ ident: 'TASK-ME', title: 'My filtered task' }])
+      })
+
+      const requestsBeforeRefresh = issueQueries.length
+      filteredIssue = { ...filteredIssue, id: 4, ident: 'TASK-NEW', title: 'Newly assigned task' }
+      await vi.advanceTimersByTimeAsync(AUTO_REFRESH_INTERVAL_MS)
+
+      expect(issueQueries).toHaveLength(requestsBeforeRefresh + 1)
+      const refreshedQuery = issueQueries[requestsBeforeRefresh]
+      expect(refreshedQuery?.searchParams.get('assignee_id')).toBe('7')
+      expect(refreshedQuery?.searchParams.get('issue_state_ids')).toBe('900')
+      const refreshedIssues = [{ ident: 'TASK-NEW', title: 'Newly assigned task', assigneeId: 7, stateId: 900 }]
+      await vi.waitFor(() => {
+        expect(store.getSnapshot()).toMatchObject({
+          assigneeFilter: '7', stateFilter: '900', issuePage: { issues: refreshedIssues },
+        })
+      })
+
+      await store.searchIssues('')
+      expect(issueQueries).toHaveLength(requestsBeforeRefresh + 1)
+      expect(store.getSnapshot().issuePage?.issues).toMatchObject(refreshedIssues)
+    } finally {
+      store.dispose()
+    }
   })
 
   it('sends enterprise MCP query options through the Host API client', async () => {
