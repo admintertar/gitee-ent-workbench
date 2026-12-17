@@ -6,7 +6,7 @@ Host 是 DSH 进程中的 Cordis 插件。它负责 OAuth 回调和可跨进程�
 
 路由、请求/响应字段、认证状态和项目数据读取行为以[工作台 Web 流程与 Host 接口文档](../docs/web-flow-and-host-api.md)为准。
 
-OAuth Client ID 与 Secret 可在插件配置中预设为 `oauthClientId` 和 `oauthClientSecret`。Secret 字段按敏感配置处理；状态接口只返回 Client ID 提示和 `oauthSecretConfigured` 布尔值。未预设 Secret 时，Web 页面要求用户输入。Desktop 可通过 `desktopOAuthClientId`、`desktopOAuthClientSecret` 与 `desktopOAuthCallbackPort` 配置桌面 OAuth。本机 Web 和 Desktop 使用同一个 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback` 地址，Host 按需启动共享回调监听器。
+OAuth Client ID 与 Secret 由 Host 统一管理，并作为版本化记录保存在 DSH 本地凭证项 `GITEE_ENT_WORKBENCH_OAUTH_CLIENT` 中。旧配置中的 `oauthClientId`、`oauthClientSecret`、`desktopOAuthClientId` 和 `desktopOAuthClientSecret` 会在 Host 启动时导入记录。用户首次从 Web 或 Desktop 发起授权时填写的值也由 Host 保存，使用同一个 DSH Home 的 Web 与 Desktop Host 共用该配置。状态接口只返回 Client ID 提示和 Secret 是否已配置，不返回 Secret。Host API 在初次设置时接收页面提交值，浏览器只将其保留在当前表单状态，Client ID 与 Secret 均不写入 localStorage。本机 Web 和 Desktop 使用同一个 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback` 地址，Host 按需启动共享回调监听器。
 
 MCP 企业令牌使用 DSH 本地凭证项 `GITEE_ENT_MCP_ACCESS_TOKEN`。OAuth 会话记录使用 `GITEE_ENT_WORKBENCH_OAUTH_SESSIONS`，包括 access token、refresh token 和本机到期元数据，浏览器 Cookie 只包含随机会话 ID。Host 按 Gitee 返回的 `expires_in` 记录 access token 有效期，并在剩余有效期小于等于原有效期一半时尝试续期。Gitee 文档说明 access token 有效期为一天，缺少 `expires_in` 时按 24 小时记录。刷新时轮换的 refresh token 会与新 access token 一并持久化。Host 每分钟检查一次到期时间，收到会话请求时也会立即刷新已到阈值的令牌。旧会话没有 refresh token 时仍按原到期时间失效。会话过期或用户登出后从本机凭证中移除。Web Cookie 的有效期为一年，并在会话状态或企业列表请求中续期，以便 Web 会话可以跨 access token 续期继续使用，Host 仍会逐次校验本机会话是否有效。Host API 与 DSH MCP Manager 通过同一 MCP 凭证项访问企业数据。
 

@@ -200,6 +200,10 @@
   cursor: pointer;
 }
 
+:global(html[data-platform='darwin']) .workItemCard:not(.workItemCardSelected) {
+  background: transparent;
+}
+
 .workItemRow {
   display: grid;
   min-width: 0;
@@ -269,6 +273,11 @@
 .workItemCardSelected {
   background: var(--dsw-specific-sidebar-nav-item-active-accent);
   border-color: var(--dsw-alias-border-selected);
+}
+
+:global(html[data-platform='darwin']) .workItemCard.workItemCardSelected {
+  background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+  background-image: none;
 }
 
 .workItemCardArchived {

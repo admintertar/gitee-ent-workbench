@@ -234,7 +234,6 @@ describe('gitee-ent-workbench', () => {
 
   it('orders pinned work-item sessions first and applies archived filters', async () => {
     savePersistedState({
-      oauthClientId: 'client-id',
       recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
       bindings: { '11:22': { enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform', workspaceId: 'ws-1', updatedAt: '2026-12-11T05:30:00.000Z' } },
     })
@@ -1097,10 +1096,11 @@ describe('gitee-ent-workbench', () => {
       expect(bridge.navigateExternal).toHaveBeenCalledWith('https://gitee.com/oauth/authorize?state=abc')
     })
 
-    // Secrets must never be stored in localStorage.
-    const rawStorage = JSON.stringify(window.localStorage)
+    // OAuth Client ID and Secret stay in Host-managed credentials.
+    const rawStorage = window.localStorage.getItem('gitee-ent-workbench:state:v1') ?? ''
     expect(rawStorage).not.toContain('csecret-456')
-    expect(loadPersistedState().oauthClientId).toBe('cid-123')
+    expect(rawStorage).not.toContain('cid-123')
+    expect(loadPersistedState()).not.toHaveProperty('oauthClientId')
 
     // Simulate returning from OAuth callback as connected user.
     cleanup()
@@ -1712,6 +1712,15 @@ describe('gitee-ent-workbench', () => {
     for (const dispose of [...effectDisposers].reverse()) dispose()
   })
 
+  it('removes a legacy OAuth Client ID from persisted browser state', () => {
+    window.localStorage.setItem('gitee-ent-workbench:state:v1', JSON.stringify({
+      oauthClientId: 'legacy-client-id',
+      bindings: {},
+    }))
+    expect(loadPersistedState()).not.toHaveProperty('oauthClientId')
+    expect(window.localStorage.getItem('gitee-ent-workbench:state:v1')).not.toContain('legacy-client-id')
+  })
+
   it('pre-fills Client ID from /api/status and submits OAuth when Host preconfigures Client Secret', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -1740,7 +1749,7 @@ describe('gitee-ent-workbench', () => {
     renderWorkbenchFrame(bridge)
 
     await screen.findByDisplayValue('preset-client-id')
-    expect(screen.getByText('已预置密钥')).toBeTruthy()
+    expect(screen.getByText('Host 已保存 OAuth 配置')).toBeTruthy()
     expect(screen.getByText('企业令牌已配置')).toBeTruthy()
 
     const submit = screen.getByRole('button', { name: '使用 Gitee 授权' })

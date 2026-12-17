@@ -93,7 +93,7 @@ function SetupProgress({ activeStep, t }: { readonly activeStep: number; readonl
 
 export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const snap = useWorkbenchSnapshot(store)
-  const [clientId, setClientId] = useState(snap.oauthClientIdHint ?? snap.persisted.oauthClientId ?? '')
+  const [clientId, setClientId] = useState(snap.oauthClientIdHint ?? '')
   const [clientIdDirty, setClientIdDirty] = useState(false)
   const [clientSecret, setClientSecret] = useState('')
   const [mcpToken, setMcpToken] = useState('')
@@ -108,10 +108,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const [browseOpen, setBrowseOpen] = useState(false)
 
   useEffect(() => {
-    const nextClientId = snap.oauthClientIdHint ?? snap.persisted.oauthClientId
-    if (clientIdDirty || !nextClientId || nextClientId === clientId) return
-    setClientId(nextClientId)
-  }, [clientIdDirty, clientId, snap.persisted.oauthClientId, snap.oauthClientIdHint])
+    if (clientIdDirty || !snap.oauthClientIdHint || snap.oauthClientIdHint === clientId) return
+    setClientId(snap.oauthClientIdHint)
+  }, [clientIdDirty, clientId, snap.oauthClientIdHint])
 
   useEffect(() => {
     if (snap.phase !== 'bind-directory') return

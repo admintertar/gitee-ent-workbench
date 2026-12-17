@@ -1,13 +1,12 @@
 /**
  * Non-sensitive browser persistence for recent project, directory bindings, and UI preferences.
- * Security boundary: OAuth tokens, client secrets, and MCP enterprise tokens are NEVER written here.
+ * Security boundary: OAuth Client ID/Secret, OAuth tokens, and MCP enterprise tokens are NEVER written here.
  */
 import type { LocalProjectBinding, RecentProjectRef } from './types.ts'
 
 const STORAGE_KEY = 'gitee-ent-workbench:state:v1'
 
 export interface PersistedWorkbenchState {
-  readonly oauthClientId?: string
   readonly recentProject?: RecentProjectRef
   readonly bindings: Readonly<Record<string, LocalProjectBinding>>
 }
@@ -24,10 +23,15 @@ export function loadPersistedState(): PersistedWorkbenchState {
     if (!raw) return EMPTY_STATE
     const parsed = JSON.parse(raw) as Partial<PersistedWorkbenchState> | null
     if (typeof parsed !== 'object' || parsed === null) return EMPTY_STATE
+    if ('oauthClientId' in parsed) {
+      delete parsed.oauthClientId
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed))
+      } catch {
+        // Keep valid workspace state available if storage cannot rewrite the legacy entry.
+      }
+    }
     return {
-      ...(typeof parsed.oauthClientId === 'string' && parsed.oauthClientId.trim()
-        ? { oauthClientId: parsed.oauthClientId.trim() }
-        : {}),
       ...(isValidRecentProject(parsed.recentProject) ? { recentProject: parsed.recentProject } : {}),
       bindings: isValidBindings(parsed.bindings) ? parsed.bindings : {},
     }

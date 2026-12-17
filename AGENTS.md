@@ -4,7 +4,7 @@
 
 ## 本地构建和启动
 
-仓库中的 dsh-workbench-home/profiles/web/ 是隔离 Web profile 的配置副本。OAuth Client ID 和 Secret 从 GITEE_ENT_WORKBENCH_OAUTH_CLIENT_ID 与 GITEE_ENT_WORKBENCH_OAUTH_CLIENT_SECRET 读取，Desktop 可单独设置 GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_ID 与 GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_SECRET。该副本不包含凭据、会话、存储、日志和 node_modules。
+仓库中的 dsh-workbench-home/profiles/web/ 是隔离 Web profile 的配置副本。OAuth Client ID 和 Secret 由 Host 保存至 DSH 本机凭证项 `GITEE_ENT_WORKBENCH_OAUTH_CLIENT`。旧版本通用字段和 Desktop 专用字段、环境变量只用于导入共享凭证项。该副本不包含凭据、会话、存储、日志和 node_modules。
 
 本机启动继续使用隔离 DSH Home /tmp/dsh-workbench-home。它的 web profile 启用 gitee-ent-workbench 组合包；根目录 cordis.patch.yml 提供本地 Web profile 覆盖。
 
@@ -24,7 +24,7 @@ node scripts/build.mjs
 
 ## DSH Desktop 安装
 
-Desktop 第一次启动会创建 `desktop` profile。关闭 Desktop 后，可在本仓库根目录运行 `dsh plugin --profile desktop add .` 安装本地组合包。使用 Git 分支安装时，将 `.` 换成该分支的 Git URL。Desktop OAuth 通过系统浏览器授权，Gitee 桌面 OAuth 应用需登记 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。桌面专用 Client ID 和 Secret 使用 `GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_ID` 与 `GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_SECRET` 配置。
+Desktop 第一次启动会创建 `desktop` profile。关闭 Desktop 后，可在本仓库根目录运行 `dsh plugin --profile desktop add .` 安装本地组合包。使用 Git 分支安装时，将 `.` 换成该分支的 Git URL。Desktop OAuth 通过系统浏览器授权，Gitee OAuth 应用需登记 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Client ID 和 Secret 在 Web 或 Desktop 首次授权时保存到 Host 的 DSH 本机凭证库。使用同一 DSH Home 的 Host 共用配置。
 
 ## 实现约定
 

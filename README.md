@@ -13,7 +13,7 @@
 
 ## 统一 OAuth 回调
 
-Web 和 Desktop 使用同一个本机回调地址 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 在开始本机授权时按需监听该端口，Web 授权完成后返回 Web 工作台，Desktop 授权完成后通过 `dsh://open` 返回桌面端。两端若同时运行并同时发起本机 OAuth，会争用该端口，需先完成一端授权。可通过 `desktopOAuthClientId`、`desktopOAuthClientSecret` 和 `desktopOAuthCallbackPort` 配置桌面授权应用；调整回调端口时，Web 和 Desktop profile 必须使用相同值。
+Web 和 Desktop 使用同一组由 Host 管理的 OAuth Client ID 与 Secret，保存在 DSH 本地凭证服务中，不写入浏览器 localStorage。两个 Host 使用相同的 DSH Home 时会共享这组凭据。旧版本的通用和 Desktop 专用插件配置会在 Host 启动时导入，授权页面首次提交的值也会由 Host 保存。两端使用同一个本机回调地址 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 在开始本机授权时按需监听该端口，Web 授权完成后返回 Web 工作台，Desktop 授权完成后通过 `dsh://open` 返回桌面端。两端若同时运行并同时发起本机 OAuth，会争用该端口，需先完成一端授权。可通过 `desktopOAuthCallbackPort` 调整回调端口；Web 和 Desktop profile 必须使用相同值。
 
 组合包只有一个安装项。DSH Desktop 初始化后，可在仓库目录运行 `dsh plugin --profile desktop add .` 进行本地安装；从 Git 分支安装时把 `.` 换成对应的 Git URL。
 

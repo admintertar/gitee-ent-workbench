@@ -20,13 +20,13 @@ export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain'
 
 /** Workbench Host configuration. */
 export interface Config {
-  /** Optional pre-configured Gitee OAuth Client ID for local workbench sessions. */
+  /** Legacy OAuth defaults imported into the shared Host credential on activation. */
   readonly oauthClientId: string
-  /** Optional pre-configured Gitee OAuth Client Secret kept exclusively on Host. */
+  /** Legacy OAuth defaults imported into the shared Host credential on activation. */
   readonly oauthClientSecret: string
-  /** Optional Gitee OAuth Client ID registered for the Desktop loopback callback. */
+  /** Legacy Desktop default imported into the shared Host credential on activation. */
   readonly desktopOAuthClientId: string
-  /** Optional Gitee OAuth Client Secret registered for the Desktop loopback callback. */
+  /** Legacy Desktop default imported into the shared Host credential on activation. */
   readonly desktopOAuthClientSecret: string
   /** Fixed loopback port shared by local Web and Desktop OAuth callbacks. */
   readonly desktopOAuthCallbackPort: number
@@ -50,6 +50,9 @@ const USER_API_BASE = `${GITEE_BASE}/api/v5`
 const ENTERPRISE_API_BASE = 'https://api.gitee.com/enterprises'
 const MCP_SERVER_NAME = 'gitee-ent-workbench'
 const MCP_CREDENTIAL = credentialRef('GITEE_ENT_MCP_ACCESS_TOKEN')
+const OAUTH_CLIENT_CREDENTIAL = credentialRef('GITEE_ENT_WORKBENCH_OAUTH_CLIENT')
+const OAUTH_CLIENT_ID_ENV = 'GITEE_ENT_WORKBENCH_OAUTH_CLIENT_ID'
+const OAUTH_CLIENT_SECRET_ENV = 'GITEE_ENT_WORKBENCH_OAUTH_CLIENT_SECRET'
 const OAUTH_SESSION_CREDENTIAL = credentialRef('GITEE_ENT_WORKBENCH_OAUTH_SESSIONS')
 const OAUTH_SCOPE = 'user_info enterprises projects issues notes pull_requests'
 const FLOW_TTL_MS = 10 * 60_000
@@ -93,6 +96,27 @@ interface OAuthSession {
   readonly expiresInMs?: number
   readonly issuedAt?: number
   readonly desktop?: boolean
+}
+
+interface OAuthClientCredentials {
+  readonly version: 1
+  readonly clientId?: string
+  readonly clientSecret?: string
+}
+
+function parseOAuthClientCredentials(value: string | undefined): OAuthClientCredentials {
+  if (value === undefined) return { version: 1 }
+  try {
+    const parsed = JSON.parse(value) as Partial<OAuthClientCredentials>
+    if (parsed.version !== 1) return { version: 1 }
+    return {
+      version: 1,
+      ...(typeof parsed.clientId === 'string' && parsed.clientId.trim() ? { clientId: parsed.clientId.trim() } : {}),
+      ...(typeof parsed.clientSecret === 'string' && parsed.clientSecret ? { clientSecret: parsed.clientSecret } : {}),
+    }
+  } catch {
+    return { version: 1 }
+  }
 }
 
 interface PersistedOAuthSessions {
@@ -661,6 +685,32 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let desktopOAuthResult: 'success' | 'failed' | undefined
   const desktopHost = process.env.ELECTRON_RUN_AS_NODE === '1'
     && /dsh-desktop-host[\\/]lib[\\/]index\.js$/u.test(process.argv[1] ?? '')
+  const storedOAuthClient = await ctx.credentials.resolve(OAUTH_CLIENT_CREDENTIAL)
+  const savedClient = parseOAuthClientCredentials(storedOAuthClient?.value)
+  const legacyClientId = desktopHost
+    ? [process.env.GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_ID, config.desktopOAuthClientId, process.env[OAUTH_CLIENT_ID_ENV], config.oauthClientId]
+    : [process.env[OAUTH_CLIENT_ID_ENV], config.oauthClientId]
+  const legacyClientSecret = desktopHost
+    ? [process.env.GITEE_ENT_WORKBENCH_DESKTOP_OAUTH_CLIENT_SECRET, config.desktopOAuthClientSecret, process.env[OAUTH_CLIENT_SECRET_ENV], config.oauthClientSecret]
+    : [process.env[OAUTH_CLIENT_SECRET_ENV], config.oauthClientSecret]
+  const configuredClientId = [
+    savedClient.clientId,
+    ...legacyClientId,
+  ].find(value => value !== undefined && value.trim().length > 0)?.trim()
+  const configuredClientSecret = [
+    savedClient.clientSecret,
+    ...legacyClientSecret,
+  ].find(value => value !== undefined && value.length > 0)
+  if (configuredClientId !== undefined || configuredClientSecret !== undefined) {
+    const migratedClient: OAuthClientCredentials = {
+      version: 1,
+      ...(configuredClientId === undefined ? {} : { clientId: configuredClientId }),
+      ...(configuredClientSecret === undefined ? {} : { clientSecret: configuredClientSecret }),
+    }
+    if (savedClient.clientId !== configuredClientId || savedClient.clientSecret !== configuredClientSecret) {
+      await ctx.credentials.set(OAUTH_CLIENT_CREDENTIAL, JSON.stringify(migratedClient))
+    }
+  }
   const sharedCallbackOrigin = `http://127.0.0.1:${String(config.desktopOAuthCallbackPort)}`
   let sharedCallbackServer: Server | undefined
   let sharedCallbackServerStart: Promise<void> | undefined
@@ -1250,19 +1300,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const found = await sessionFor(request, peer)
           const mcpTokenConfigured = (await ctx.credentials.describe(MCP_CREDENTIAL)).configured
           const isDesktopOwner = isDesktopRequest(request, peer)
-          const presetClientId = (isDesktopOwner
-            ? config.desktopOAuthClientId?.trim() || config.oauthClientId?.trim()
-            : config.oauthClientId?.trim()) || null
-          const presetClientSecret = isDesktopOwner
-            ? config.desktopOAuthClientSecret || config.oauthClientSecret
-            : config.oauthClientSecret
+          const configuredClient = parseOAuthClientCredentials((await ctx.credentials.resolve(OAUTH_CLIENT_CREDENTIAL))?.value)
           sendJson(response, 200, {
             connected: found !== undefined,
             user: found?.session.user ?? null,
             oauthExpiresAt: found === undefined ? null : new Date(found.session.expiresAt).toISOString(),
             mcpTokenConfigured,
-            oauthClientId: presetClientId,
-            oauthSecretConfigured: Boolean(presetClientSecret),
+            oauthClientId: configuredClient.clientId ?? null,
+            oauthSecretConfigured: Boolean(configuredClient.clientSecret),
             ...(isDesktopOwner ? {
               desktop: true,
               oauthRedirectUri: new URL(CALLBACK_PATH, sharedCallbackOrigin).toString(),
@@ -1280,15 +1325,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const body = await readJson(request)
           const bodyClientId = typeof body?.clientId === 'string' ? body.clientId.trim() : ''
           const bodyClientSecret = typeof body?.clientSecret === 'string' ? body.clientSecret : ''
-          const configuredClientId = desktopHost
-            ? config.desktopOAuthClientId?.trim() || config.oauthClientId?.trim() || ''
-            : config.oauthClientId?.trim() || ''
-          const configuredClientSecret = desktopHost
-            ? config.desktopOAuthClientSecret || config.oauthClientSecret
-            : config.oauthClientSecret
-          const clientId = bodyClientId || configuredClientId
-          const clientSecret = bodyClientSecret || configuredClientSecret
-          if (!clientId || !clientSecret || clientId.length > 512 || clientSecret.length > 2048) {
+          const configuredClient = parseOAuthClientCredentials((await ctx.credentials.resolve(OAUTH_CLIENT_CREDENTIAL))?.value)
+          const selectedClientId = bodyClientId || configuredClient.clientId || ''
+          const selectedClientSecret = bodyClientSecret || configuredClient.clientSecret || ''
+          if (!selectedClientId || !selectedClientSecret || selectedClientId.length > 512 || selectedClientSecret.length > 2048) {
             sendError(response, 400, 'invalid-oauth-client', '请填写有效的 OAuth Client ID 和 Client Secret。')
             return
           }
@@ -1309,10 +1349,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             }
           }
           const redirectUri = new URL(CALLBACK_PATH, sharedLoopbackCallback ? sharedCallbackOrigin : origin).toString()
+          await ctx.credentials.set(OAUTH_CLIENT_CREDENTIAL, JSON.stringify({
+            version: 1,
+            clientId: selectedClientId,
+            clientSecret: selectedClientSecret,
+          } satisfies OAuthClientCredentials))
           flows.set(state, {
             state,
-            clientId,
-            clientSecret,
+            clientId: selectedClientId,
+            clientSecret: selectedClientSecret,
             redirectUri,
             returnOrigin: sharedLoopbackCallback ? normalizeLoopbackOrigin(origin) : origin,
             expiresAt: Date.now() + FLOW_TTL_MS,
@@ -1320,7 +1365,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           })
           if (desktop) desktopOAuthResult = undefined
           const authorizationUrl = new URL('/oauth/authorize', GITEE_BASE)
-          authorizationUrl.searchParams.set('client_id', clientId)
+          authorizationUrl.searchParams.set('client_id', selectedClientId)
           authorizationUrl.searchParams.set('redirect_uri', redirectUri)
           authorizationUrl.searchParams.set('response_type', 'code')
           authorizationUrl.searchParams.set('scope', OAUTH_SCOPE)

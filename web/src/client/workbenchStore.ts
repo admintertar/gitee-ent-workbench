@@ -807,7 +807,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
   const startOAuth = async (clientId: string, clientSecret: string): Promise<void> => {
     const trimmedId = clientId.trim()
-    if (!trimmedId || (!clientSecret && !state.oauthSecretConfigured)) {
+    if ((!trimmedId && !state.oauthClientIdHint) || (!clientSecret && !state.oauthSecretConfigured)) {
       patchState({
         error: {
           status: 400,
@@ -820,7 +820,6 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     }
     patchState({ busyAction: 'oauth-start', error: undefined, oauthNotice: undefined })
     try {
-      updatePersisted(prev => ({ ...prev, oauthClientId: trimmedId }))
       const result = await bridge.api.startOAuth({ clientId: trimmedId, clientSecret })
       if (disposed) return
       if (bridge.navigateExternal) bridge.navigateExternal(result.authorizationUrl)

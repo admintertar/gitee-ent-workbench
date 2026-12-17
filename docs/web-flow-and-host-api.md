@@ -50,7 +50,7 @@ XXX管理平台/
 
 ### 状态保存与当前实现缺口
 
-浏览器可持久化最近项目的企业 ID、项目 ID、本地根目录、Workspace ID 和 UI 偏好。OAuth Token、MCP 企业令牌、OAuth Client Secret 由 Host 管理。MCP 企业令牌已使用 DSH 本机凭证服务保存。
+浏览器可持久化最近项目的企业 ID、项目 ID、本地根目录、Workspace ID 和 UI 偏好。OAuth Client ID、OAuth Client Secret、OAuth Token 和 MCP 企业令牌均由 Host 管理，并保存在 DSH 本机凭证服务。使用相同 DSH Home 的 Web 与 Desktop Host 共用这些凭据。OAuth Client ID 只通过状态接口作为表单提示返回，不保存在浏览器 localStorage；Client Secret 不通过状态接口返回。
 
 Host 将 OAuth 会话记录保存在 DSH 本机凭证服务中，记录包含随机 Cookie 会话 ID 或桌面会话标记、OAuth Token、用户摘要和到期时间。普通浏览器只持有随机 HttpOnly Cookie。Desktop 的回调结果由 DSH Desktop Provider 验证的 owner Peer 读取，不依赖 Electron WebView Cookie。Host 重启后若会话尚未过期，可恢复登录；会话过期或用户登出时删除记录。Gitee OAuth 不提供的 refresh token 不作假设，授权过期后重新授权。
 
@@ -77,8 +77,8 @@ Host 为项目详情、关联仓库、项目概览统计和项目工作项提供
 
 | 方法与路径 | 请求 | 成功响应 |
 |---|---|---|
-| `GET /gitee-ent-workbench/api/status` | 无 | `{ "connected": false, "user": null, "oauthExpiresAt": null, "mcpTokenConfigured": false, "oauthClientId": null, "oauthSecretConfigured": false }`，授权时返回用户摘要和 ISO 格式 `oauthExpiresAt`。预配置 OAuth 时返回 Client ID 提示及 Secret 是否已配置 |
-| `POST /gitee-ent-workbench/api/oauth/start` | 可选 `{ "clientId", "clientSecret" }`。省略字段或传空字符串时使用 Host 预设值 | `{ "authorizationUrl", "redirectUri" }` 并设置 OAuth state Cookie |
+| `GET /gitee-ent-workbench/api/status` | 无 | `{ "connected": false, "user": null, "oauthExpiresAt": null, "mcpTokenConfigured": false, "oauthClientId": null, "oauthSecretConfigured": false }`，授权时返回用户摘要和 ISO 格式 `oauthExpiresAt`。Host 凭证服务中有 OAuth 配置时返回 Client ID 提示及 Secret 是否已配置 |
+| `POST /gitee-ent-workbench/api/oauth/start` | 可选 `{ "clientId", "clientSecret" }`。省略字段或传空字符串时使用 Host 凭证服务中保存的值。有效授权启动时，Host 保存提交的新 Client ID 与 Secret | `{ "authorizationUrl", "redirectUri" }` 并设置 OAuth state Cookie |
 | `GET /gitee-ent-workbench/oauth/callback` | Gitee 提供 `code`、`state` 或错误参数 | 校验 state，设置或清除 Cookie，返回 `200` HTML 落地页并导航回工作台 |
 | `POST /gitee-ent-workbench/api/oauth/logout` | 无 | `{ "ok": true }` 并清除工作台会话 |
 | `GET /gitee-ent-workbench/api/enterprises` | 无 | `{ "enterprises": [...] }` |
@@ -108,7 +108,7 @@ Host 为项目详情、关联仓库、项目概览统计和项目工作项提供
 
 DSH Desktop 默认 Host 端口为动态分配值，因此本机 OAuth 使用独立的共享回调端口。Host 默认绑定 `127.0.0.1:17878`，本机 Web 和 Desktop 共用该端口。可通过 Host 插件配置 `desktopOAuthCallbackPort` 调整，端口需在 1024 至 65535 之间，修改时必须在 Web 与 Desktop profile 配置相同值。若端口被占用，授权启动会显示统一回调地址不可用，不会启动外部授权。
 
-统一回调地址默认是 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。桌面端优先使用 Host 配置 `desktopOAuthClientId` 与 `desktopOAuthClientSecret`，未设置时回退至 `oauthClientId` 与 `oauthClientSecret`。OAuth Client Secret 仅由 Host 使用。
+统一回调地址默认是 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Web 与 Desktop 从同一 Host 凭证项 `GITEE_ENT_WORKBENCH_OAUTH_CLIENT` 读取 OAuth Client ID 与 Secret。旧版本插件配置中的通用值和 Desktop 专用值会在启动时导入，后续修改会写入共享凭证项。使用不同 DSH Home 的 Host 各自保存一份配置。Client Secret 仅由 Host 读取和使用。
 
 ## MCP Server 接入
 
