@@ -246,10 +246,28 @@
 }
 
 .oauthLinkExpiry {
-  margin-inline-end: auto;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.authorizationActions {
+  justify-content: space-between;
+}
+
+.authorizationLinkActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.spinner {
+  flex: none;
+  animation: oauth-spinner 1s linear infinite;
+}
+
+@keyframes oauth-spinner {
+  to { transform: rotate(360deg); }
 }
 
 .list {

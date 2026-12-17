@@ -825,7 +825,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       const result = await bridge.api.startOAuth({ clientId: trimmedId, clientSecret })
       if (disposed) return
       if (result.desktop) {
-        patchState({ oauthAuthorizationUrl: result.authorizationUrl, busyAction: null })
+        patchState({ oauthAuthorizationUrl: result.authorizationUrl })
       }
       if (bridge.navigateExternal) bridge.navigateExternal(result.authorizationUrl)
       else window.location.assign(result.authorizationUrl)

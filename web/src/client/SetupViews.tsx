@@ -272,15 +272,18 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
                 </label>
               </div>
             </details>
-            <div className={css.actions}>
+            <div className={cx(css.actions, snap.desktopHost && snap.oauthAuthorizationUrl && css.authorizationActions)}>
               {snap.desktopHost && snap.oauthAuthorizationUrl ? (
                 <>
-                  <span className={css.oauthLinkExpiry}>{t('oauthLinkExpiry')}</span>
-                  <Button type="button" variant="primary" onClick={() => { store.reopenOAuthAuthorization() }}>
-                    {t('reopenOAuthAction')}
-                  </Button>
-                  <Button type="button" variant="outline" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
-                    {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
+                  <div className={css.authorizationLinkActions}>
+                    <Button type="button" variant="outline" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
+                      {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
+                    </Button>
+                    <span className={css.oauthLinkExpiry}>{t('oauthLinkExpiry')}</span>
+                  </div>
+                  <Button type="button" variant="primary" icon={<IconLoadingOutlineRegular className={css.spinner} size={14} />}
+                    onClick={() => { store.reopenOAuthAuthorization() }}>
+                    {t('authorizing')}
                   </Button>
                 </>
               ) : (
@@ -288,6 +291,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
                   type="submit"
                   variant="primary"
                   disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !hostSecretMatchesClient)}
+                  icon={snap.busyAction === 'oauth-start'
+                    ? <IconLoadingOutlineRegular className={css.spinner} size={14} />
+                    : undefined}
                 >
                   {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
                 </Button>

@@ -1794,15 +1794,17 @@ describe('gitee-ent-workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '使用 Gitee 授权' }))
 
-    const reopenButton = await screen.findByRole('button', { name: '重新打开 Gitee 授权' })
-    expect(reopenButton.getAttribute('type')).toBe('button')
-    expect((reopenButton as HTMLButtonElement).disabled).toBe(false)
+    const copyButton = await screen.findByRole('button', { name: '复制授权链接' })
+    const waitingButton = screen.getByRole('button', { name: '正在跳转至 Gitee…' })
+    expect((waitingButton as HTMLButtonElement).disabled).toBe(false)
+    expect(waitingButton.querySelector('svg')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '使用 Gitee 授权' })).toBeNull()
-    expect(screen.getByRole('button', { name: '复制授权链接' })).toBeTruthy()
     expect(screen.getByText('授权链接 10 分钟内有效')).toBeTruthy()
+    expect(copyButton.parentElement?.parentElement?.firstElementChild).toBe(copyButton.parentElement)
+    expect(copyButton.parentElement?.parentElement?.lastElementChild).toBe(waitingButton)
     expect(bridge.navigateExternal).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(reopenButton)
+    fireEvent.click(waitingButton)
     expect(bridge.navigateExternal).toHaveBeenCalledTimes(2)
     expect(bridge.navigateExternal).toHaveBeenLastCalledWith('https://gitee.com/oauth/authorize?state=desktop-flow')
 
