@@ -1,0 +1,374 @@
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.sessionHeader {
+  display: flex;
+  min-height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 14px;
+}
+
+.sessionHeaderSearchOpen {
+  padding-inline: 8px;
+}
+
+.sessionSearchBox {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.sessionHeaderTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessionHeaderButton {
+  display: inline-flex;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.sessionHeaderButton:hover { background: var(--dsw-alias-interactive-bg-hover); }
+
+.sessionSearch {
+  flex: 1;
+  width: 0;
+  height: 30px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sessionSearch:focus { outline: none; }
+
+.sessionSearch::placeholder { color: var(--dsw-alias-label-tertiary); }
+
+/* Keep DSH's panel navigation in its natural row and give the workspaces slot
+   the remaining sidebar height. Its list can then scroll without moving the
+   navigation, project name, filters, or search field. */
+:global([data-sidebar-scrollport]:has([data-gitee-workbench-sidebar])) {
+  grid-template-rows: 8px max-content 2px minmax(0, 1fr);
+}
+
+.collapsedSearch {
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  padding-top: 10px;
+}
+
+.collapsedSearchButton {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .collapsedSearchButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.projectHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.projectName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.statusButton:disabled {
+  cursor: default;
+}
+
+.mutedText {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.workItemsHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.workItemTabs :global([role='tab']) {
+  min-width: 0;
+  padding-inline: 2px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.workItemList {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  margin: 0;
+  padding: 6px calc(8px - var(--dsh-scrollbar-width)) 6px 8px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workItemCard {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-sidebar-fill);
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+:global(html[data-platform='darwin']) .workItemCard:not(.workItemCardSelected) {
+  background: transparent;
+}
+
+.workItemRow {
+  display: grid;
+  min-width: 0;
+}
+
+.workItemRow .workItemCard {
+  grid-area: 1 / 1;
+  flex: 1;
+  min-width: 0;
+  padding-right: 12px;
+}
+
+.rowActions {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  display: none;
+  align-items: center;
+  gap: 0;
+  margin: 7px 9px 0 0;
+  z-index: 1;
+}
+
+.workItemRow:hover .rowActions,
+.workItemRow:focus-within .rowActions { display: inline-flex; }
+
+.workItemRow:hover .workItemCard:not(.workItemCardSelected),
+.workItemRow:focus-within .workItemCard:not(.workItemCardSelected) {
+  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-specific-sidebar-fill);
+}
+
+/* The macOS sidebar is translucent, so an opaque hover fill would read brighter
+   than the column around it. Use the same alpha fill as DSH's own session rows. */
+:global(html[data-platform='darwin']) .workItemRow:hover .workItemCard:not(.workItemCardSelected),
+:global(html[data-platform='darwin']) .workItemRow:focus-within .workItemCard:not(.workItemCardSelected) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The actions sit over the card's top-right corner without a fill of their own,
+   so they work on any card background. While they show, fade out the first
+   line of card text beneath them (three 22px buttons, 3px of which overhang
+   the card's content box). */
+.workItemRow:has(.rowActions > *):hover .workItemMain,
+.workItemRow:has(.rowActions > *):focus-within .workItemMain {
+  mask-image: linear-gradient(to left, transparent 64px, #000 80px), linear-gradient(#000, #000);
+  mask-size: 100% 20px, 100% 100%;
+  mask-position: 0 0, 0 20px;
+  mask-repeat: no-repeat;
+}
+
+.iconButton {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.iconButton:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.pinnedAction { color: var(--dsw-alias-label-primary); }
+
+@media (hover: none) {
+  .rowActions { display: inline-flex; }
+
+  .workItemRow:has(.rowActions > *) .workItemMain {
+    mask-image: linear-gradient(to left, transparent 64px, #000 80px), linear-gradient(#000, #000);
+    mask-size: 100% 20px, 100% 100%;
+    mask-position: 0 0, 0 20px;
+    mask-repeat: no-repeat;
+  }
+}
+
+.workItemCard:focus-visible {
+  outline: 2px solid var(--dsw-alias-border-selected);
+  outline-offset: 1px;
+}
+
+/* Match DSH's native selected session row. The alpha fill also blends with
+   the translucent macOS sidebar, where an opaque accent reads too bright. */
+.workItemCardSelected {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-selected);
+}
+
+.workItemCardArchived {
+  opacity: 0.58;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .workItemCard:hover:not(.workItemCardSelected) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.workItemSelect {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  width: 100%;
+}
+
+.workItemMain { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+
+.workItemTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.workItemIdent {
+  min-width: 0;
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.workItemTitle {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.workItemFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.sessionUnread {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.workItemRunning {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 16px;
+  margin-right: 2px;
+}

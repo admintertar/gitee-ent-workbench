@@ -65,9 +65,13 @@ function WorkItemSessionRow({ session, workItem, savedSummary, workItemId, selec
   const title = workItem?.title ?? savedSummary?.title
   const stateName = workItem?.stateName ?? savedSummary?.stateName
   const assigneeName = workItem?.assigneeName ?? savedSummary?.assigneeName
+  const cardTitle = [ident, typeLabel, title, displayTitle, stateName, assigneeName]
+    .filter((value): value is string => value !== undefined && value !== '')
+    .join(' · ')
   return <li className={css.workItemRow}>
     <button type="button" className={cx(css.workItemCard, selected && css.workItemCardSelected, archived && css.workItemCardArchived)}
       disabled={archived}
+      title={cardTitle}
       aria-current={selected ? 'page' : undefined}
       onClick={() => {
         if (workItem !== undefined) store.setSelectedWorkItemId(workItem.id)
@@ -76,13 +80,16 @@ function WorkItemSessionRow({ session, workItem, savedSummary, workItemId, selec
       }}>
       <span className={css.workItemMain}>
         {ident !== undefined ? <span className={css.workItemTop}>
-          <span className={css.workItemIdent}>{ident} · {displayTitle}</span>
+          <span className={css.workItemIdent}>{ident}</span>
           {typeLabel ? <Tag tone={categoryTone(category ?? 'other')}>{typeLabel}</Tag> : null}
         </span> : null}
         <span className={css.workItemTitle}>{title ?? displayTitle}</span>
       </span>
       <span className={css.workItemFoot}>
-        <span>{stateName === undefined ? t('workItemSession') : assigneeName ? stateName + ' · ' + assigneeName : stateName}</span>
+        <span className={css.workItemMeta}>
+          <span className={css.workItemSessionName}>{displayTitle}</span>
+          <span className={css.workItemSessionContext}>{stateName === undefined ? t('workItemSession') : assigneeName ? stateName + ' · ' + assigneeName : stateName}</span>
+        </span>
         {unread ? <span className={css.sessionUnread} title={t(failed ? 'sessionFailed' : 'sessionUnread')}
           aria-label={t(failed ? 'sessionFailed' : 'sessionUnread')}><IconMailUnreadOutlineRegular size={14} /></span> : null}
         {running ? <span className={css.workItemRunning} role="img" aria-label={t('sessionInProgress')} title={t('sessionInProgress')}>
