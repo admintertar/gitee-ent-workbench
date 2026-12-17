@@ -59,12 +59,12 @@
 .detailTab span, .detailTabActive span { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 10px; background: var(--dsw-alias-bg-layer-3); font-size: 12px; }
 .detailTab:hover { color: var(--dsw-alias-label-primary); }
 .detailTabActive { border-bottom-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
-.detailContent { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: clamp(8px, 1.5vh, 14px); overflow: hidden; padding: clamp(14px, 2.9vh, 24px) 32px var(--detail-composer-height); box-sizing: border-box; }
+.detailContent { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: clamp(8px, 1.5vh, 14px); overflow: hidden; padding: 12px 32px var(--detail-composer-height); box-sizing: border-box; }
 .detailSplit { display: flex; min-height: calc(2 * 112px + 12px); min-width: 0; flex: 1; flex-direction: column; overflow: hidden; }
 .detailSummary { display: flex; min-height: 112px; min-width: 0; flex: 0 0 var(--detail-summary-size); flex-direction: column; gap: clamp(8px, 1.5vh, 14px); overflow-y: auto; overscroll-behavior-y: contain; padding-right: calc(8px - var(--dsh-scrollbar-width)); }
 .detailSplitter { position: relative; display: flex; min-height: 12px; flex: 0 0 12px; align-items: center; justify-content: center; margin: 0 -32px; border-top: 0.5px solid var(--dsw-alias-border-l2); cursor: row-resize; touch-action: none; user-select: none; }
 .detailSplitter::after { width: 44px; height: 3px; border-radius: 2px; background: var(--dsw-alias-border-l2); content: ''; opacity: 0; transition: opacity 120ms ease; }
-.detailSplitter:hover::after, .detailSplitterDragging::after, .detailSplitter:focus-visible::after { opacity: 1; }
+.detailSplitter:hover::after, .detailSplitDragging .detailSplitter::after, .detailSplitter:focus-visible::after { opacity: 1; }
 .detailSplitter:focus-visible { outline: 2px solid var(--dsw-alias-border-selected); outline-offset: -2px; }
 .detailSplitDragging { cursor: row-resize; }
 .detailSplitDragging, .detailSplitDragging * { user-select: none; }
@@ -145,7 +145,7 @@
   .detailPanel { width: min(100vw, 820px); }
   .detailHeader { padding: clamp(12px, 2.9vh, 20px) 20px clamp(10px, 2vh, 16px); }
   .detailTabs { padding: 0 8px; }
-  .detailContent { padding: clamp(14px, 2.9vh, 22px) 20px var(--detail-composer-height); }
+  .detailContent { padding: 12px 20px var(--detail-composer-height); }
   .detailSplitter { margin-right: -20px; margin-left: -20px; }
   .activitySection { margin-right: -20px; margin-left: -20px; padding-right: 20px; padding-left: 20px; }
   .detailComposer { padding-right: 20px; padding-left: 20px; }

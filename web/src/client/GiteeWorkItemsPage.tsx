@@ -351,7 +351,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     const observer = new ResizeObserver(updateHeight)
     observer.observe(split)
     return () => { observer.disconnect() }
-  }, [detailTab, snap.selectedWorkItemId])
+  }, [detailTab, snap.selectedWorkItemId, snap.workItemDetailLoading])
 
   useEffect(() => {
     setDetailSummaryShare(current => clampDetailSummaryShare(current, detailShareBounds))

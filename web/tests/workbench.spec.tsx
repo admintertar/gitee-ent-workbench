@@ -233,6 +233,7 @@ describe('gitee-ent-workbench', () => {
     expect(workItemsCss).toContain('.detailPanel:not(.detailScrollbarsVisible)')
     expect(workItemsCss).toContain('transition: --dsh-scrollbar-thumb 100ms linear')
     expect(workItemsCss).toContain('overscroll-behavior-y: auto')
+    expect(workItemsCss).toContain('.detailSplitDragging .detailSplitter::after')
   })
 
   it('keeps work-item scrolling inside the sidebar workspaces slot', () => {
@@ -867,6 +868,14 @@ describe('gitee-ent-workbench', () => {
     expect(await panel.findByText(`${startDate} – ${endDate}`)).toBeTruthy()
     expect(panel.queryByText(zh.workItemPlanStart)).toBeNull()
     expect(panel.queryByText(zh.workItemDeadline)).toBeNull()
+
+    const splitter = panel.getByRole('separator', { name: zh.workItemResizeDetailSections })
+    const split = splitter.parentElement
+    expect(split).not.toBeNull()
+    Object.defineProperty(split!, 'clientHeight', { configurable: true, value: 500 })
+    expect(splitter.getAttribute('aria-orientation')).toBe('horizontal')
+    fireEvent.keyDown(splitter, { key: 'ArrowDown' })
+    expect(splitter.getAttribute('aria-valuenow')).toBe('53')
   })
 
   it('extracts adjacent Gitee Markdown images and provides image preview controls', async ({ onTestFinished }) => {
