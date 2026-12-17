@@ -12,6 +12,8 @@ MCP 企业令牌使用 DSH 本地凭证项 `GITEE_ENT_MCP_ACCESS_TOKEN`。OAuth 
 
 本地项目目录、Workspace 绑定和 DSH 会话由 Web Client 调用 DSH 客户端 API 管理，Host 不持有本地路径。
 
+从工作项创建的会话由 Host 在 `agent/pre-step` 中注入独立的 `<system-reminder>` 消息，消息来源为 `gitee-work-item-context`。工作项信息与引用正文保存在工作项会话绑定中。已提交且仍在模型上下文中的相同提醒会被去重，提醒被会话压缩移除后会在后续步骤重新注入。新的工作项快照会声明替代此前版本，绑定移除后会注入清空提醒。正文继续以 JSON 字符串引用，并转义提醒结束标签。
+
 在根目录通过 `node scripts/build.mjs` 构建两侧入口，运行 Host 集成测试：
 
 ```sh
