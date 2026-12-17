@@ -162,16 +162,6 @@
   gap: 14px;
 }
 
-.authorizationRecovery {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-1);
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -253,6 +243,13 @@
 
 .actionsSpread {
   justify-content: space-between;
+}
+
+.oauthLinkExpiry {
+  margin-inline-end: auto;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .list {

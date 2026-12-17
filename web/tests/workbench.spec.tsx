@@ -1795,8 +1795,11 @@ describe('gitee-ent-workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '使用 Gitee 授权' }))
 
     const reopenButton = await screen.findByRole('button', { name: '重新打开 Gitee 授权' })
-    expect((screen.getByRole('button', { name: '使用 Gitee 授权' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(reopenButton.getAttribute('type')).toBe('button')
+    expect((reopenButton as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('button', { name: '使用 Gitee 授权' })).toBeNull()
     expect(screen.getByRole('button', { name: '复制授权链接' })).toBeTruthy()
+    expect(screen.getByText('授权链接 10 分钟内有效')).toBeTruthy()
     expect(bridge.navigateExternal).toHaveBeenCalledTimes(1)
 
     fireEvent.click(reopenButton)

@@ -224,19 +224,6 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
 
           {snap.oauthNotice === 'failed' ? <FailureBanner message={t('oauthFailedBanner')} /> : null}
           {snap.error ? <FailureBanner message={snap.error.message} /> : null}
-          {snap.desktopHost && snap.oauthAuthorizationUrl ? (
-            <div className={css.authorizationRecovery}>
-              <p className={css.hint}>{t('oauthLinkHint')}</p>
-              <div className={css.actions}>
-                <Button type="button" variant="primary" size="sm" onClick={() => { store.reopenOAuthAuthorization() }}>
-                  {t('reopenOAuthAction')}
-                </Button>
-                <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
-                  {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
-                </Button>
-              </div>
-            </div>
-          ) : null}
 
           <form className={css.form} onSubmit={handleOAuthSubmit}>
             <p className={css.hint}>
@@ -286,13 +273,25 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
               </div>
             </details>
             <div className={css.actions}>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !hostSecretMatchesClient)}
-              >
-                {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
-              </Button>
+              {snap.desktopHost && snap.oauthAuthorizationUrl ? (
+                <>
+                  <span className={css.oauthLinkExpiry}>{t('oauthLinkExpiry')}</span>
+                  <Button type="button" variant="primary" onClick={() => { store.reopenOAuthAuthorization() }}>
+                    {t('reopenOAuthAction')}
+                  </Button>
+                  <Button type="button" variant="outline" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
+                    {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !hostSecretMatchesClient)}
+                >
+                  {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
+                </Button>
+              )}
             </div>
           </form>
         </div>
