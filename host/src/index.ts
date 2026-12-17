@@ -53,7 +53,8 @@ const MCP_CREDENTIAL = credentialRef('GITEE_ENT_MCP_ACCESS_TOKEN')
 const OAUTH_SESSION_CREDENTIAL = credentialRef('GITEE_ENT_WORKBENCH_OAUTH_SESSIONS')
 const OAUTH_SCOPE = 'user_info enterprises projects issues notes pull_requests'
 const FLOW_TTL_MS = 10 * 60_000
-const DEFAULT_SESSION_TTL_MS = 2 * 60 * 60_000
+const DEFAULT_OAUTH_TOKEN_TTL_MS = 24 * 60 * 60_000
+const WEB_SESSION_COOKIE_TTL_SECONDS = 365 * 24 * 60 * 60
 /** Expired inactive composers must not leak work-item context into later blank-session use. */
 export const WORK_ITEM_DRAFT_TTL_MS = 30 * 60_000
 /** Expire orphaned drafts promptly while allowing active composers to renew their leases. */
@@ -86,8 +87,11 @@ interface WorkbenchUser {
 
 interface OAuthSession {
   readonly accessToken: string
+  readonly refreshToken?: string
   readonly user: WorkbenchUser
   readonly expiresAt: number
+  readonly expiresInMs?: number
+  readonly issuedAt?: number
   readonly desktop?: boolean
 }
 
@@ -454,7 +458,16 @@ async function getGiteeUser(accessToken: string): Promise<WorkbenchUser> {
   }
 }
 
-async function exchangeOAuthCode(flow: OAuthFlow, code: string): Promise<{ accessToken: string; expiresInMs: number }> {
+function tokenLifetime(value: unknown): number {
+  const seconds = Number(value)
+  const milliseconds = seconds * 1000
+  return Number.isSafeInteger(seconds) && seconds > 0 && Number.isSafeInteger(milliseconds)
+    ? milliseconds
+    : DEFAULT_OAUTH_TOKEN_TTL_MS
+}
+
+async function exchangeOAuthCode(flow: OAuthFlow, code: string): Promise<{ accessToken: string; refreshToken?: string; expiresInMs: number; issuedAt: number }> {
+  const requestedAt = Date.now()
   const form = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
@@ -468,15 +481,35 @@ async function exchangeOAuthCode(flow: OAuthFlow, code: string): Promise<{ acces
     body: form,
   })
   if (!response.ok) throw upstreamFailure(response.status, 'oauth')
-  const token = response.data as { access_token?: unknown; expires_in?: unknown }
+  const token = response.data as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown }
   if (typeof token.access_token !== 'string' || token.access_token.length === 0) {
     throw { status: 502, code: 'gitee-invalid-response', message: 'Gitee 没有返回有效的 OAuth Token。' } satisfies ApiFailure
   }
-  const seconds = Number(token.expires_in)
-  const expiresInMs = Number.isSafeInteger(seconds) && seconds > 0
-    ? Math.min(seconds * 1000, DEFAULT_SESSION_TTL_MS)
-    : DEFAULT_SESSION_TTL_MS
-  return { accessToken: token.access_token, expiresInMs }
+  return {
+    accessToken: token.access_token,
+    ...(typeof token.refresh_token === 'string' && token.refresh_token.length > 0 ? { refreshToken: token.refresh_token } : {}),
+    expiresInMs: tokenLifetime(token.expires_in),
+    issuedAt: requestedAt,
+  }
+}
+
+async function refreshOAuthToken(refreshToken: string): Promise<{ accessToken: string; refreshToken?: string; expiresInMs: number; issuedAt: number } | undefined> {
+  const requestedAt = Date.now()
+  const url = new URL(`${GITEE_BASE}/oauth/token`)
+  url.searchParams.set('grant_type', 'refresh_token')
+  url.searchParams.set('refresh_token', refreshToken)
+  const response = await giteeJson(url, {
+    method: 'POST',
+  })
+  if (!response.ok) return undefined
+  const token = response.data as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown }
+  if (typeof token.access_token !== 'string' || token.access_token.length === 0) return undefined
+  return {
+    accessToken: token.access_token,
+    ...(typeof token.refresh_token === 'string' && token.refresh_token.length > 0 ? { refreshToken: token.refresh_token } : {}),
+    expiresInMs: tokenLifetime(token.expires_in),
+    issuedAt: requestedAt,
+  }
 }
 
 async function getUserEnterprises(accessToken: string, page: number, perPage: number): Promise<unknown> {
@@ -635,13 +668,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let activeCallbackRequests = 0
   const secureCookie = ctx.webServer.protocol === 'https:'
   let sessionPersistence = Promise.resolve()
+  let sessionsDirty = false
 
   const persistSessions = async (): Promise<void> => {
-    const snapshot: PersistedOAuthSessions = {
-      version: 1,
-      sessions: Array.from(sessions, ([id, session]) => ({ id, session })),
-    }
     const write = sessionPersistence.then(async () => {
+      const snapshot: PersistedOAuthSessions = {
+        version: 1,
+        sessions: Array.from(sessions, ([id, session]) => ({ id, session })),
+      }
       if (snapshot.sessions.length === 0) {
         await ctx.credentials.unset(OAUTH_SESSION_CREDENTIAL)
       } else {
@@ -649,7 +683,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       }
     })
     sessionPersistence = write.catch(() => {})
-    await write
+    try {
+      await write
+      sessionsDirty = false
+    } catch (error) {
+      sessionsDirty = true
+      throw error
+    }
   }
 
   const persistedSessions = await ctx.credentials.resolve(OAUTH_SESSION_CREDENTIAL)
@@ -671,13 +711,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           needsSessionCleanup = true
           continue
         }
-        if (session.expiresAt <= Date.now()) {
+        if (session.expiresAt <= Date.now() && typeof session.refreshToken !== 'string') {
           needsSessionCleanup = true
           continue
         }
         sessions.set(entry.id, {
           accessToken: session.accessToken,
+          ...(typeof session.refreshToken === 'string' && session.refreshToken.length > 0 ? { refreshToken: session.refreshToken } : {}),
           expiresAt: session.expiresAt,
+          ...(Number.isSafeInteger(session.expiresInMs) && session.expiresInMs! > 0 ? { expiresInMs: session.expiresInMs } : {}),
+          ...(Number.isSafeInteger(session.issuedAt) ? { issuedAt: session.issuedAt } : {}),
           ...(session.desktop === true ? { desktop: true } : {}),
           user: {
             id: session.user.id,
@@ -704,33 +747,111 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     toolLoading: 'on-demand',
   }), `gitee-ent-workbench: MCP ${MCP_SERVER_NAME}`)
 
-  const cleanupTimer = setInterval(() => {
+  const oauthRefreshes = new Map<string, Promise<boolean>>()
+
+  const refreshSession = async (id: string): Promise<boolean> => {
+    const pending = oauthRefreshes.get(id)
+    if (pending !== undefined) return pending
+    const session = sessions.get(id)
+    if (session === undefined || session.refreshToken === undefined) return false
+    const refresh = (async () => {
+      let grant: Awaited<ReturnType<typeof refreshOAuthToken>>
+      try { grant = await refreshOAuthToken(session.refreshToken!) } catch { return false }
+      if (grant === undefined || sessions.get(id) !== session) {
+        if (sessions.get(id) === session && session.expiresAt <= Date.now()) {
+          sessions.delete(id)
+          await persistSessions().catch(() => {})
+        }
+        return false
+      }
+      const updated: OAuthSession = {
+        ...session,
+        accessToken: grant.accessToken,
+        ...(grant.refreshToken === undefined ? {} : { refreshToken: grant.refreshToken }),
+        issuedAt: grant.issuedAt,
+        expiresInMs: grant.expiresInMs,
+        expiresAt: grant.issuedAt + grant.expiresInMs,
+      }
+      sessions.set(id, updated)
+      try {
+        await persistSessions()
+      } catch { /* Keep the refreshed grant in memory and retry persistence on the next cleanup tick. */ }
+      return true
+    })()
+    oauthRefreshes.set(id, refresh)
+    try { return await refresh }
+    finally { if (oauthRefreshes.get(id) === refresh) oauthRefreshes.delete(id) }
+  }
+
+  const refreshDueSessions = async (): Promise<void> => {
     const now = Date.now()
-    for (const [key, flow] of flows) if (flow.expiresAt <= now) flows.delete(key)
     let sessionsChanged = false
     for (const [id, session] of sessions) {
-      if (session.expiresAt <= now) {
-        sessions.delete(id)
-        sessionsChanged = true
+      const refreshAt = session.issuedAt !== undefined && session.expiresInMs !== undefined
+        ? session.issuedAt + session.expiresInMs / 2
+        : session.expiresAt
+      if (session.refreshToken !== undefined && (now >= refreshAt || session.expiresAt <= now)) {
+        const refreshed = await refreshSession(id)
+        if (!refreshed && session.expiresAt <= Date.now() && sessions.get(id) === session) {
+          sessions.delete(id)
+          sessionsChanged = true
+        }
       }
     }
-    if (sessionsChanged) void persistSessions().catch(() => {})
-    void closeSharedCallbackServerIfIdle().catch(() => {})
-  }, 60_000)
-  cleanupTimer.unref()
-  ctx.effect(() => () => clearInterval(cleanupTimer), 'gitee-ent-workbench: expired state cleanup')
+    if (sessionsChanged) await persistSessions()
+  }
 
-  const sessionOf = async (request: IncomingMessage): Promise<{ id: string; session: OAuthSession } | undefined> => {
-    const id = parseCookies(request.headers.cookie)[SESSION_COOKIE]
-    if (!id || id === 'desktop') return undefined
-    const session = sessions.get(id)
+  const sessionForId = async (id: string): Promise<{ id: string; session: OAuthSession } | undefined> => {
+    let session = sessions.get(id)
     if (session === undefined) return undefined
+    const now = Date.now()
+    const refreshDue = session.refreshToken !== undefined && (session.expiresAt <= now
+      || (session.issuedAt !== undefined && session.expiresInMs !== undefined
+        && now >= session.issuedAt + session.expiresInMs / 2))
+    if (refreshDue) {
+      await refreshSession(id)
+      session = sessions.get(id)
+      if (session === undefined) return undefined
+    }
     if (session.expiresAt <= Date.now()) {
       sessions.delete(id)
       await persistSessions()
       return undefined
     }
     return { id, session }
+  }
+
+  const sessionCookieRenewal = (request: IncomingMessage, found: { id: string; session: OAuthSession } | undefined): Record<string, string> => {
+    if (found === undefined || found.id === 'desktop') return {}
+    const currentCookie = parseCookies(request.headers.cookie)[SESSION_COOKIE]
+    if (currentCookie !== found.id) return {}
+    return {
+      'Set-Cookie': `${SESSION_COOKIE}=${found.id}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(WEB_SESSION_COOKIE_TTL_SECONDS)}${secureCookie ? '; Secure' : ''}`,
+    }
+  }
+
+  const cleanupTimer = setInterval(() => {
+    const now = Date.now()
+    for (const [key, flow] of flows) if (flow.expiresAt <= now) flows.delete(key)
+    let sessionsChanged = false
+    for (const [id, session] of sessions) {
+      if (session.expiresAt <= now && session.refreshToken === undefined) {
+        sessions.delete(id)
+        sessionsChanged = true
+      }
+    }
+    if (sessionsChanged || sessionsDirty) void persistSessions().catch(() => {})
+    void refreshDueSessions().catch(() => {})
+    void closeSharedCallbackServerIfIdle().catch(() => {})
+  }, 60_000)
+  cleanupTimer.unref()
+  void refreshDueSessions().catch(() => {})
+  ctx.effect(() => () => clearInterval(cleanupTimer), 'gitee-ent-workbench: expired state cleanup')
+
+  const sessionOf = async (request: IncomingMessage): Promise<{ id: string; session: OAuthSession } | undefined> => {
+    const id = parseCookies(request.headers.cookie)[SESSION_COOKIE]
+    if (!id || id === 'desktop') return undefined
+    return sessionForId(id)
   }
 
   const isDesktopRequest = (request: IncomingMessage, peer?: PeerScope): boolean => {
@@ -760,13 +881,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (!isDesktopRequest(request, peer)) return undefined
     const found = Array.from(sessions).find(([, session]) => session.desktop === true)
     if (found === undefined) return undefined
-    const [id, session] = found
-    if (session.expiresAt <= Date.now()) {
-      sessions.delete(id)
-      await persistSessions()
-      return undefined
-    }
-    return { id, session }
+    const [id] = found
+    return sessionForId(id)
   }
 
   const sessionFor = async (request: IncomingMessage, peer?: PeerScope): Promise<{ id: string; session: OAuthSession } | undefined> =>
@@ -774,7 +890,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   const requireSession = async (request: IncomingMessage, response: ServerResponse, peer?: PeerScope): Promise<OAuthSession | undefined> => {
     const found = await sessionFor(request, peer)
-    if (found !== undefined) return found.session
+    if (found !== undefined) {
+      const renewal = sessionCookieRenewal(request, found)['Set-Cookie']
+      if (renewal !== undefined) response.setHeader('Set-Cookie', renewal)
+      return found.session
+    }
     sendError(response, 401, 'gitee-unauthorized', '请先使用 Gitee 授权。')
     return undefined
   }
@@ -823,10 +943,20 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const grant = await exchangeOAuthCode(flow, code)
       const user = await getGiteeUser(grant.accessToken)
       const sessionId = flow.desktop ? 'desktop' : randomBytes(32).toString('base64url')
-      const expiresAt = Date.now() + grant.expiresInMs
-      for (const [id, session] of sessions) if (session.expiresAt <= Date.now()) sessions.delete(id)
+      const expiresAt = grant.issuedAt + grant.expiresInMs
+      for (const [id, session] of sessions) {
+        if (session.expiresAt <= Date.now() && session.refreshToken === undefined) sessions.delete(id)
+      }
       const previousSession = sessions.get(sessionId)
-      sessions.set(sessionId, { accessToken: grant.accessToken, user, expiresAt, ...(flow.desktop ? { desktop: true } : {}) })
+      sessions.set(sessionId, {
+        accessToken: grant.accessToken,
+        ...(grant.refreshToken === undefined ? {} : { refreshToken: grant.refreshToken }),
+        user,
+        issuedAt: grant.issuedAt,
+        expiresInMs: grant.expiresInMs,
+        expiresAt,
+        ...(flow.desktop ? { desktop: true } : {}),
+      })
       try {
         await persistSessions()
       } catch {
@@ -837,7 +967,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (flow.desktop) desktopOAuthResult = 'success'
       sendCallbackLanding(response, '/?gitee-ent-workbench=oauth-success', flow.desktop ? [] : [
         clearState,
-        `${SESSION_COOKIE}=${sessionId}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(Math.floor(grant.expiresInMs / 1000))}${new URL(flow.returnOrigin).protocol === 'https:' ? '; Secure' : ''}`,
+        `${SESSION_COOKIE}=${sessionId}; Path=/gitee-ent-workbench; HttpOnly; SameSite=Lax; Max-Age=${String(WEB_SESSION_COOKIE_TTL_SECONDS)}${new URL(flow.returnOrigin).protocol === 'https:' ? '; Secure' : ''}`,
       ], flow.desktop, flow.returnOrigin)
     } catch {
       if (flow.desktop) desktopOAuthResult = 'failed'
@@ -1142,7 +1272,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               oauthRedirectUri: new URL(CALLBACK_PATH, isLoopbackOrigin(origin) ? sharedCallbackOrigin : origin).toString(),
               oauthResult: null,
             }),
-          })
+          }, sessionCookieRenewal(request, found))
           return
         }
 
@@ -1218,12 +1348,28 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
 
         if (request.method === 'GET' && segments.length === 1 && segments[0] === 'enterprises') {
-          const session = await requireSession(request, response, peer)
-          if (session === undefined) return
+          const found = await sessionFor(request, peer)
+          if (found === undefined) {
+            sendError(response, 401, 'gitee-unauthorized', '请先使用 Gitee 授权。')
+            return
+          }
           const page = parsePage(requestUrl.searchParams.get('page'), 1, Number.MAX_SAFE_INTEGER)
           const perPage = parsePage(requestUrl.searchParams.get('per_page'), 20, 100)
-          const enterprises = await getUserEnterprises(session.accessToken, page, perPage)
-          sendJson(response, 200, { enterprises })
+          let enterprises: unknown
+          try {
+            enterprises = await getUserEnterprises(found.session.accessToken, page, perPage)
+          } catch (error) {
+            if (asApiFailure(error).code !== 'gitee-oauth-invalid') throw error
+            let refreshed = sessions.get(found.id)
+            if (refreshed?.accessToken === found.session.accessToken) {
+              if (!await refreshSession(found.id)) throw error
+              refreshed = sessions.get(found.id)
+            }
+            if (refreshed === undefined) throw error
+            enterprises = await getUserEnterprises(refreshed.accessToken, page, perPage)
+          }
+          const activeSession = await sessionFor(request, peer)
+          sendJson(response, 200, { enterprises }, sessionCookieRenewal(request, activeSession))
           return
         }
 

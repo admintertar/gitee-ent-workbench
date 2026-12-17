@@ -42,6 +42,8 @@ interface HostFixture {
 
 const MCP_TOKEN = 'fixture-mcp-token-never-return-this'
 const OAUTH_TOKEN = 'fixture-oauth-token-never-return-this'
+const OAUTH_REFRESH_TOKEN = 'fixture-refresh-token-never-return-this'
+const REFRESHED_OAUTH_TOKEN = 'fixture-refreshed-oauth-token'
 const localFetch = globalThis.fetch
 
 function createHashForLegacy(enterpriseId: number, programId: number, workItemId: number): string {
@@ -169,10 +171,17 @@ async function boot(
     requests.push({ url, init })
 
     if (url.pathname === '/oauth/token') {
+      if (url.searchParams.get('grant_type') === 'refresh_token') {
+        return jsonResponse({
+          access_token: REFRESHED_OAUTH_TOKEN,
+          refresh_token: `${OAUTH_REFRESH_TOKEN}-rotated`,
+          expires_in: 86_400,
+        })
+      }
       expect(['client-secret-fixture', 'desktop-secret-fixture']).toContain(
         new URLSearchParams(String(init.body)).get('client_secret'),
       )
-      return jsonResponse({ access_token: OAUTH_TOKEN, expires_in: 3600 })
+      return jsonResponse({ access_token: OAUTH_TOKEN, refresh_token: OAUTH_REFRESH_TOKEN, expires_in: 86_400 })
     }
     if (url.pathname === '/api/v5/user') {
       return jsonResponse({
@@ -1145,7 +1154,10 @@ describe('Gitee Enterprise workbench Host', () => {
     }
     await expiringHost.credentials.provider.set(sessionCredential, JSON.stringify({
       ...persisted,
-      sessions: persisted.sessions.map(entry => ({ ...entry, session: { ...entry.session, expiresAt: Date.now() - 1 } })),
+      sessions: persisted.sessions.map(entry => {
+        const { refreshToken: _refreshToken, expiresInMs: _expiresInMs, issuedAt: _issuedAt, ...legacySession } = entry.session
+        return { ...entry, session: { ...legacySession, expiresAt: Date.now() - 1 } }
+      }),
     }))
     await expiringHost.context.fiber.dispose()
 
@@ -1166,6 +1178,58 @@ describe('Gitee Enterprise workbench Host', () => {
     })
     expect(restartedHost.credentials.values.has(sessionCredential)).toBe(false)
     await restartedHost.context.fiber.dispose()
+  })
+
+  it('refreshes OAuth sessions at half-life and persists rotated tokens without returning them', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-17T00:00:00.000Z'))
+    const fixture = await boot()
+    try {
+      const sessionCookie = await authorize(fixture)
+      const sessionCredential = 'GITEE_ENT_WORKBENCH_OAUTH_SESSIONS'
+      const initial = JSON.parse(fixture.credentials.values.get(sessionCredential)!) as {
+        sessions: Array<{ session: { expiresAt: number; expiresInMs: number; refreshToken?: string } }>
+      }
+      expect(initial.sessions[0]?.session.expiresAt).toBe(Date.now() + 86_400_000)
+      expect(initial.sessions[0]?.session.expiresInMs).toBe(86_400_000)
+      expect(initial.sessions[0]?.session.refreshToken).toBe(OAUTH_REFRESH_TOKEN)
+      expect(fixture.credentials.values.get(sessionCredential)).not.toContain('client_secret')
+      expect(fixture.requests.filter(({ url }) => url.pathname === '/oauth/token')).toHaveLength(1)
+      const statusBeforeExpiry = await requestJson<{ connected: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: sessionCookie } },
+      )
+      expect(statusBeforeExpiry.response.headers.get('set-cookie')).toContain('Max-Age=31536000')
+
+      await vi.advanceTimersByTimeAsync(12 * 60 * 60_000)
+      expect(fixture.requests.filter(({ url }) => url.pathname === '/oauth/token')).toHaveLength(2)
+
+      const status = await requestJson<{ connected: boolean; oauthExpiresAt: string | null }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: sessionCookie } },
+      )
+      expect(status.value.connected).toBe(true)
+      expect(status.value.oauthExpiresAt).toBe(new Date(Date.now() + 86_400_000).toISOString())
+      const refreshedRequest = fixture.requests.find(({ url }) =>
+        url.pathname === '/oauth/token' && url.searchParams.get('grant_type') === 'refresh_token',
+      )
+      expect(refreshedRequest?.url.searchParams.get('refresh_token')).toBe(OAUTH_REFRESH_TOKEN)
+
+      const persisted = JSON.parse(fixture.credentials.values.get(sessionCredential)!) as {
+        sessions: Array<{ session: { accessToken: string; refreshToken?: string } }>
+      }
+      expect(persisted.sessions[0]?.session).toMatchObject({
+        accessToken: REFRESHED_OAUTH_TOKEN,
+        refreshToken: `${OAUTH_REFRESH_TOKEN}-rotated`,
+      })
+      expect(JSON.stringify(status.value)).not.toContain(REFRESHED_OAUTH_TOKEN)
+
+      const cookie = await requestJson<{ configured: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: sessionCookie } },
+      )
+      expect(cookie.value.connected).toBe(true)
+    } finally {
+      await fixture.context.fiber.dispose()
+      vi.useRealTimers()
+    }
   })
 
   it('completes Desktop OAuth through its loopback listener without browser cookies', async () => {
