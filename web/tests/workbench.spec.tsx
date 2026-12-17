@@ -85,6 +85,7 @@ const emptySessions: SessionListState = {
 } as unknown as SessionListState
 
 const sidebarCss = readFileSync(resolve(import.meta.dirname, '../src/client/GiteeSidebar.module.css'), 'utf8')
+const workItemsCss = readFileSync(resolve(import.meta.dirname, '../src/client/GiteeWorkItemsPage.module.css'), 'utf8')
 
 function HarnessFrame({
   store,
@@ -228,6 +229,12 @@ afterEach(() => {
 })
 
 describe('gitee-ent-workbench', () => {
+  it('reveals detail scrollbars after pointer or scroll activity and lets description scrolling hand off', () => {
+    expect(workItemsCss).toContain('.detailPanel:not(.detailScrollbarsVisible)')
+    expect(workItemsCss).toContain('transition: --dsh-scrollbar-thumb 100ms linear')
+    expect(workItemsCss).toContain('overscroll-behavior-y: auto')
+  })
+
   it('keeps work-item scrolling inside the sidebar workspaces slot', () => {
     expect(sidebarCss).toContain('data-gitee-workbench-sidebar')
   })
@@ -828,6 +835,38 @@ describe('gitee-ent-workbench', () => {
     expect(await panel.findByText(body!)).toBeTruthy()
     expect(panel.queryByText(zh.workItemNoDescription)).toBeNull()
     store.dispose()
+  })
+
+  it('combines planned start and end dates into one detail field', async ({ onTestFinished }) => {
+    const { store, bridge } = await createComposerStore({
+      listIssues: async () => ({
+        issues: [{
+          id: 45, ident: 'TASK-45', title: 'Planned dates', description: '',
+          category: 'task', typeLabel: '任务', stateName: '进行中', labels: [], raw: {},
+        }],
+        page: 1, perPage: 20, hasMore: false, loadedAt: '', cached: false,
+      }),
+      getWorkItemDetail: async () => ({ detail: {
+        plan_started_at: '2025-07-01', deadline: '2025-07-08',
+      }, children: [], childrenCount: 0 }),
+    })
+    onTestFinished(() => store.dispose())
+    const Inline = ({ children }: { children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category: 'task', t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline,
+      renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    render(<GiteeTasksPage {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: /TASK-45/ }))
+
+    const panel = within(screen.getByRole('complementary', { name: zh.workItemDetails }))
+    const startDate = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date('2025-07-01'))
+    const endDate = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date('2025-07-08'))
+    expect(await panel.findByText(`${startDate} – ${endDate}`)).toBeTruthy()
+    expect(panel.queryByText(zh.workItemPlanStart)).toBeNull()
+    expect(panel.queryByText(zh.workItemDeadline)).toBeNull()
   })
 
   it('extracts adjacent Gitee Markdown images and provides image preview controls', async ({ onTestFinished }) => {
@@ -1864,11 +1903,15 @@ describe('gitee-ent-workbench', () => {
     const trigger = screen.getByRole('button', { name: '账号与工作台菜单' })
     expect(container.querySelector('img[src="https://gitee.com/assets/rose.png"]')).toBeTruthy()
     fireEvent.click(trigger)
-    expect(await screen.findByRole('menuitem', { name: 'Gitee 设置' })).toBeTruthy()
+    expect(await screen.findByRole('menuitem', { name: zh.accountSettings })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: zh.deepSeekAccountSettings })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '切换项目' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '切换企业' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '退出登录' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Gitee 设置' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: zh.deepSeekAccountSettings }))
+    expect(openNativeSettings).toHaveBeenCalledWith('account')
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: zh.accountSettings }))
     expect(openNativeSettings).toHaveBeenCalledWith('gitee-account')
     const section = await screen.findByRole('region', { name: 'Gitee账号与设置' })
     expect(within(section).getByText('@rose')).toBeTruthy()
@@ -1883,7 +1926,7 @@ describe('gitee-ent-workbench', () => {
     store.openSettings('gitee-account')
     expect(openNativeSettings).toHaveBeenLastCalledWith('gitee-account')
     fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Gitee 设置' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: zh.accountSettings }))
     const giteeSettings = await screen.findByRole('region', { name: 'Gitee 设置页容器' })
 
     fireEvent.change(within(giteeSettings).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN'), { target: { value: 'local-test-token' } })

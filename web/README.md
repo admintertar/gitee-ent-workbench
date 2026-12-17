@@ -4,7 +4,7 @@
 
 Client 保留 DSH 原生左侧栏、设置面板、会话引擎和其他插件面板，通过品牌、面板导航、Workspace 浏览区和设置账号入口插槽接入 Gitee。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后显示项目概览、代码仓库、知识库面板及工作项列表。
 
-Gitee 设置入口注册在 single slot `settings.launcher`，优先级为 `-100`，以显示在 DSH 默认设置入口之前。
+Gitee 菜单注册在 single slot `settings.launcher`，优先级为 `-100`。菜单项“设置”打开 Gitee 账号设置，“Deepseek账号与余额”打开 DSH 原生 `account` 设置分区。
 
 ## 主要源码
 

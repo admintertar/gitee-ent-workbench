@@ -1,22 +1,9 @@
 # DSH Web profile overrides for the Gitee Enterprise workbench.
 # The profile enables the gitee-ent-workbench bundle.
-- id: ui-settings-account
-  disabled: true
-
-- id: ui-account-notifications
-  disabled: true
-
-# Keep API-key onboarding available through Models while removing DeepSeek-account setup from first run.
+# Keep API-key onboarding available through Models without opening it automatically.
 - id: ui-settings-models
   config:
     credentialOnboarding: false
-
-# API-key authentication remains available through llm-deepseek.
-- id: deepseek-account
-  disabled: true
-
-- id: llm-deepseek-account
-  disabled: true
 
 - id: webserver
   config:

@@ -1,5 +1,5 @@
 /** Work-item list for one of the three category panels. */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, Input, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -10,6 +10,7 @@ import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
 import { WORK_ITEM_SESSION_SCOPE_SLOTS } from './WorkItemSessionScope.tsx'
 import { WorkItemDescription } from './WorkItemDescription.tsx'
+import { cx } from './cx.ts'
 import css from './GiteeWorkItemsPage.module.css'
 
 interface WorkItemsInjected extends WorkbenchSlotInjected {
@@ -175,6 +176,21 @@ const titleKey = {
   bug: 'filterBug',
 } as const
 
+const DETAIL_SPLITTER_HEIGHT = 12
+const DETAIL_SECTION_MIN_HEIGHT = 112
+const DETAIL_SPLITTER_KEY_STEP = 3
+
+function detailSummaryShareBounds(splitHeight: number): { readonly min: number; readonly max: number } {
+  const availableHeight = Math.max(1, splitHeight - DETAIL_SPLITTER_HEIGHT)
+  const minimumShare = Math.min(50, DETAIL_SECTION_MIN_HEIGHT / availableHeight * 100)
+  const maximumShare = Math.max(50, (1 - DETAIL_SECTION_MIN_HEIGHT / availableHeight) * 100)
+  return { min: minimumShare, max: maximumShare }
+}
+
+function clampDetailSummaryShare(share: number, bounds: { readonly min: number; readonly max: number }): number {
+  return Math.min(bounds.max, Math.max(bounds.min, share))
+}
+
 function useCategory(store: WorkbenchStore, category: WorkItemCategory) {
   const snap = useWorkbenchSnapshot(store)
   useEffect(() => {
@@ -192,6 +208,13 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const sessions = useSessions(list => list)
   const sessionStatuses = useSessionStatus(statuses => statuses)
   const listRef = useRef<HTMLDivElement>(null)
+  const detailSplitRef = useRef<HTMLDivElement>(null)
+  const detailSplitterDrag = useRef<{ readonly pointerId: number; readonly startY: number; readonly startShare: number; readonly splitHeight: number } | undefined>(undefined)
+  const scrollbarHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [detailPointerActive, setDetailPointerActive] = useState(false)
+  const [detailSummaryShare, setDetailSummaryShare] = useState(50)
+  const [detailSplitHeight, setDetailSplitHeight] = useState(0)
+  const [detailSplitterDragging, setDetailSplitterDragging] = useState(false)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
   const [composerSession, setComposerSession] = useState<{
@@ -317,6 +340,79 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     renderDetailSection(section, value, emptyLabel, snap,
       () => { void store.loadWorkItemDetailSection(section, true) }, t)
   const isDetailSectionLoading = (section: WorkItemDetailSection) => snap.workItemDetail?.loadingSections.includes(section) === true
+  const detailShareBounds = detailSummaryShareBounds(detailSplitHeight)
+
+  useEffect(() => {
+    if (detailTab !== 'details' || snap.selectedWorkItemId === undefined) return
+    const split = detailSplitRef.current
+    if (split === null) return
+    const updateHeight = () => { setDetailSplitHeight(split.clientHeight) }
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(split)
+    return () => { observer.disconnect() }
+  }, [detailTab, snap.selectedWorkItemId])
+
+  useEffect(() => {
+    setDetailSummaryShare(current => clampDetailSummaryShare(current, detailShareBounds))
+  }, [detailShareBounds.max, detailShareBounds.min])
+
+  const revealDetailScrollbars = () => {
+    setDetailPointerActive(true)
+    if (scrollbarHideTimer.current !== undefined) window.clearTimeout(scrollbarHideTimer.current)
+    scrollbarHideTimer.current = window.setTimeout(() => {
+      setDetailPointerActive(false)
+      scrollbarHideTimer.current = undefined
+    }, 300)
+  }
+
+  const onDetailSplitterPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const splitHeight = detailSplitRef.current?.clientHeight ?? detailSplitHeight
+    detailSplitterDrag.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startShare: detailSummaryShare,
+      splitHeight,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDetailSplitterDragging(true)
+    revealDetailScrollbars()
+  }
+
+  const onDetailSplitterPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = detailSplitterDrag.current
+    if (drag === undefined || drag.pointerId !== event.pointerId) return
+    const availableHeight = Math.max(1, drag.splitHeight - DETAIL_SPLITTER_HEIGHT)
+    const nextShare = drag.startShare + (event.clientY - drag.startY) / availableHeight * 100
+    setDetailSummaryShare(clampDetailSummaryShare(nextShare, detailSummaryShareBounds(drag.splitHeight)))
+    revealDetailScrollbars()
+  }
+
+  const stopDetailSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (detailSplitterDrag.current?.pointerId !== event.pointerId) return
+    detailSplitterDrag.current = undefined
+    setDetailSplitterDragging(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  const onDetailSplitterKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const bounds = detailSummaryShareBounds(detailSplitRef.current?.clientHeight ?? detailSplitHeight)
+    const changes: Readonly<Record<string, number>> = {
+      ArrowUp: -DETAIL_SPLITTER_KEY_STEP, ArrowDown: DETAIL_SPLITTER_KEY_STEP,
+      PageUp: -10, PageDown: 10, Home: bounds.min - detailSummaryShare, End: bounds.max - detailSummaryShare,
+    }
+    const change = changes[event.key]
+    if (change === undefined) return
+    event.preventDefault()
+    setDetailSummaryShare(current => clampDetailSummaryShare(current + change, bounds))
+    revealDetailScrollbars()
+  }
+
+  useEffect(() => () => {
+    if (scrollbarHideTimer.current !== undefined) window.clearTimeout(scrollbarHideTimer.current)
+  }, [])
 
   useEffect(() => {
     void store.loadWorkItemFilterData()
@@ -398,7 +494,8 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       {selectedItem ? <Portal><>
         <button type="button" className={css.detailBackdrop} aria-label={t('workItemCloseDetails')}
           onClick={() => { store.setSelectedWorkItemId(undefined) }} />
-        <aside className={css.detailPanel} aria-label={t('workItemDetails')}>
+        <aside className={cx(css.detailPanel, detailPointerActive && css.detailScrollbarsVisible)}
+          aria-label={t('workItemDetails')} onWheel={revealDetailScrollbars} onScrollCapture={revealDetailScrollbars}>
           <header className={css.detailHeader}>
             <div className={css.detailHeading}>
               <h2>{detailString(detailed, 'title') ?? selectedItem.title}</h2>
@@ -421,26 +518,39 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
           {snap.workItemDetailLoading ? <div className={css.detailEmpty}>{t('workItemDetailLoading')}</div>
             : snap.workItemDetailError ? <div className={css.detailEmpty} role="alert">{snap.workItemDetailError.message}</div>
               : detailTab === 'details' ? <div className={css.detailContent}>
-                <dl className={css.detailGrid}>
-                  <DetailField label={t('workItemAssignee')} value={detailString(detailed, 'assignee', 'name', 'login') ?? selectedItem.assigneeName} />
-                  <DetailField label={t('workItemType')} value={detailString(detailed, 'issue_type', 'title') ?? selectedItem.typeLabel} />
-                  <DetailField label={t('workItemPlanStart')} value={formatDate(detailString(detailed, 'plan_started_at') ?? selectedItem.planStartedAt)} />
-                  <DetailField label={t('workItemDeadline')} value={formatDate(detailString(detailed, 'deadline') ?? selectedItem.deadline)} />
-                  <DetailField label={t('workItemProject')} value={detailString(detailed, 'program', 'name') ?? snap.activeProject?.program.name} />
-                  <DetailField label={t('workItemPriority')} value={detailString(detailed, 'priority_human', 'title') ?? selectedItem.priorityLabel} />
-                  <DetailField label={t('workItemState')} value={detailString(detailed, 'issue_state', 'title') ?? selectedItem.stateName} />
-                  <DetailField label={t('workItemLabels')} value={detailStrings(detailed?.labels).join('、') || selectedItem.labels.join('、')} />
-                  <DetailField label={t('workItemCollaborators')} value={detailStrings(detailed?.collaborators, ['name', 'login']).join('、')} />
-                </dl>
-                <div className={css.descriptionContent}>
-                  <WorkItemDescription imageLabel={t('workItemImages')}
-                    descriptionLabel={t('workItemDescription')}
-                    emptyLabel={t('workItemNoDescription')} closeLabel={t('workItemImagePreviewClose')}
-                    previousLabel={t('workItemImagePrevious')} nextLabel={t('workItemImageNext')}
-                    zoomOutLabel={t('workItemImageZoomOut')} zoomInLabel={t('workItemImageZoomIn')}
-                    rotateLabel={t('workItemImageRotate')} resetLabel={t('workItemImageReset')}
-                    value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim()} />
+                <div ref={detailSplitRef} className={cx(css.detailSplit, detailSplitterDragging && css.detailSplitDragging)}
+                  style={{ '--detail-summary-size': `${Math.max(0, (detailSplitHeight - DETAIL_SPLITTER_HEIGHT) * detailSummaryShare / 100)}px` } as CSSProperties}>
+                <div className={css.detailSummary} onPointerEnter={revealDetailScrollbars} onPointerMove={revealDetailScrollbars}>
+                  <dl className={css.detailGrid}>
+                    <DetailField label={t('workItemAssignee')} value={detailString(detailed, 'assignee', 'name', 'login') ?? selectedItem.assigneeName} />
+                    <DetailField label={t('workItemType')} value={detailString(detailed, 'issue_type', 'title') ?? selectedItem.typeLabel} />
+                    <DetailField label={t('workItemPlan')} value={formatDateRange(
+                      detailString(detailed, 'plan_started_at') ?? selectedItem.planStartedAt,
+                      detailString(detailed, 'deadline') ?? selectedItem.deadline,
+                    )} />
+                    <DetailField label={t('workItemProject')} value={detailString(detailed, 'program', 'name') ?? snap.activeProject?.program.name} />
+                    <DetailField label={t('workItemPriority')} value={detailString(detailed, 'priority_human', 'title') ?? selectedItem.priorityLabel} />
+                    <DetailField label={t('workItemState')} value={detailString(detailed, 'issue_state', 'title') ?? selectedItem.stateName} />
+                    <DetailField label={t('workItemLabels')} value={detailStrings(detailed?.labels).join('、') || selectedItem.labels.join('、')} />
+                    <DetailField label={t('workItemCollaborators')} value={detailStrings(detailed?.collaborators, ['name', 'login']).join('、')} />
+                  </dl>
+                  <div className={css.descriptionContent}>
+                    <WorkItemDescription imageLabel={t('workItemImages')}
+                      descriptionLabel={t('workItemDescription')}
+                      emptyLabel={t('workItemNoDescription')} closeLabel={t('workItemImagePreviewClose')}
+                      previousLabel={t('workItemImagePrevious')} nextLabel={t('workItemImageNext')}
+                      zoomOutLabel={t('workItemImageZoomOut')} zoomInLabel={t('workItemImageZoomIn')}
+                      rotateLabel={t('workItemImageRotate')} resetLabel={t('workItemImageReset')}
+                      value={detailString(detailed, 'description')?.trim() || detailString(detailed, 'body')?.trim() || selectedItem.description.trim()} />
+                  </div>
                 </div>
+                <div className={css.detailSplitter} role="separator" tabIndex={0} aria-orientation="horizontal"
+                  aria-label={t('workItemResizeDetailSections')} aria-valuemin={Math.round(detailShareBounds.min)}
+                  aria-valuemax={Math.round(detailShareBounds.max)} aria-valuenow={Math.round(detailSummaryShare)}
+                  onPointerDown={onDetailSplitterPointerDown} onPointerMove={onDetailSplitterPointerMove}
+                  onPointerUp={stopDetailSplitterDrag} onPointerCancel={stopDetailSplitterDrag}
+                  onLostPointerCapture={() => { detailSplitterDrag.current = undefined; setDetailSplitterDragging(false) }}
+                  onKeyDown={onDetailSplitterKeyDown} onPointerEnter={revealDetailScrollbars} />
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>
                     <button type="button" className={activityTab === 'sessions' ? css.activityTabActive : css.activityTab}
@@ -480,6 +590,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                       activityTab === 'notes' ? snap.workItemDetail?.notes : snap.workItemDetail?.operationLogs,
                       activityTab === 'notes' ? t('workItemNoComments') : t('workItemNoOperationLogs'))}
                 </section>
+                </div>
               </div> : detailTab === 'children' ? <DetailRecords value={detailed?.children} emptyLabel={t('workItemNoChildren')} />
                 : detailTab === 'related' ? renderSection('related', snap.workItemDetail?.relatedIssues, t('workItemNoRelatedItems'))
                   : detailTab === 'reviews' ? renderSection('reviews', snap.workItemDetail?.pullRequests, t('workItemNoPullRequests'))
@@ -595,6 +706,13 @@ function formatDate(value: string | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+}
+
+function formatDateRange(start: string | undefined, end: string | undefined): string {
+  if (!start && !end) return '—'
+  if (!start) return formatDate(end)
+  if (!end) return formatDate(start)
+  return `${formatDate(start)} – ${formatDate(end)}`
 }
 
 function relativeSessionTime(timestamp: number, t: PropsLocale<typeof NS>['t']): string {
