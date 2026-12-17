@@ -1488,6 +1488,32 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
+  it('requires the matching Client Secret when an OAuth Client ID is changed', async () => {
+    const fixture = await boot(undefined, {
+      oauthClientId: 'preconfigured-client-id',
+      oauthClientSecret: 'client-secret-fixture',
+    })
+    try {
+      const changedClient = await requestJson<{ error: { code: string } }>(
+        `${fixture.origin}/gitee-ent-workbench/api/oauth/start`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ clientId: 'custom-client-id', clientSecret: '' }),
+        },
+      )
+      expect(changedClient.response.status).toBe(400)
+      expect(changedClient.value.error.code).toBe('invalid-oauth-client')
+      expect(JSON.parse(fixture.credentials.values.get('GITEE_ENT_WORKBENCH_OAUTH_CLIENT')!)).toEqual({
+        version: 1,
+        clientId: 'preconfigured-client-id',
+        clientSecret: 'client-secret-fixture',
+      })
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('shares OAuth credentials entered on Web with Desktop', async () => {
     const callbackPort = 20_000 + randomBytes(2).readUInt16BE(0) % 30_000
     const credentials = await credentialFixture()

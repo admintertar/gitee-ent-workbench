@@ -110,6 +110,7 @@ export interface WorkbenchSnapshot {
   readonly oauthSecretConfigured: boolean
   readonly desktopHost: boolean
   readonly oauthRedirectUri: string | undefined
+  readonly oauthAuthorizationUrl: string | undefined
   readonly oauthNotice: 'success' | 'failed' | undefined
   readonly persisted: PersistedWorkbenchState
   readonly enterprises: readonly EnterpriseSummary[]
@@ -176,6 +177,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     oauthSecretConfigured: false,
     desktopHost: false,
     oauthRedirectUri: undefined,
+    oauthAuthorizationUrl: undefined,
     oauthNotice: consumeOAuthQueryNotice(),
     persisted: loadPersistedState(),
     enterprises: [],
@@ -470,19 +472,19 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
           code: 'oauth-flow-expired',
           message: '授权流程已超时，请重新尝试。',
           kind: 'network',
-        }, busyAction: null })
+        }, busyAction: null, oauthAuthorizationUrl: undefined })
         return
       }
       void bridge.api.getStatus().then(status => {
         if (disposed) return
         if (status.oauthResult === 'failed') {
           stopOAuthPoll()
-          patchState({ oauthNotice: 'failed', busyAction: null })
+          patchState({ oauthNotice: 'failed', busyAction: null, oauthAuthorizationUrl: undefined })
           return
         }
         if (!status.connected) return
         stopOAuthPoll()
-        patchState({ oauthNotice: 'success' })
+        patchState({ oauthNotice: 'success', oauthAuthorizationUrl: undefined })
         void bootstrap()
       }).catch(() => undefined)
     }, 1000)
@@ -818,10 +820,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       })
       return
     }
-    patchState({ busyAction: 'oauth-start', error: undefined, oauthNotice: undefined })
+    patchState({ busyAction: 'oauth-start', error: undefined, oauthNotice: undefined, oauthAuthorizationUrl: undefined })
     try {
       const result = await bridge.api.startOAuth({ clientId: trimmedId, clientSecret })
       if (disposed) return
+      if (result.desktop) {
+        patchState({ oauthAuthorizationUrl: result.authorizationUrl, busyAction: null })
+      }
       if (bridge.navigateExternal) bridge.navigateExternal(result.authorizationUrl)
       else window.location.assign(result.authorizationUrl)
       if (result.desktop) pollOAuthStatus()
@@ -829,6 +834,13 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       if (disposed) return
       patchState({ error: toWorkbenchFailure(err), busyAction: null })
     }
+  }
+
+  const reopenOAuthAuthorization = (): void => {
+    const authorizationUrl = state.oauthAuthorizationUrl
+    if (authorizationUrl === undefined) return
+    if (bridge.navigateExternal) bridge.navigateExternal(authorizationUrl)
+    else window.location.assign(authorizationUrl)
   }
 
   const logout = async (): Promise<void> => {
@@ -1600,6 +1612,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     },
     bootstrap,
     startOAuth,
+    reopenOAuthAuthorization,
     logout,
     chooseEnterprise,
     saveMcpToken,

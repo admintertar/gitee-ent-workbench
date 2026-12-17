@@ -1327,7 +1327,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           const bodyClientSecret = typeof body?.clientSecret === 'string' ? body.clientSecret : ''
           const configuredClient = parseOAuthClientCredentials((await ctx.credentials.resolve(OAUTH_CLIENT_CREDENTIAL))?.value)
           const selectedClientId = bodyClientId || configuredClient.clientId || ''
-          const selectedClientSecret = bodyClientSecret || configuredClient.clientSecret || ''
+          // Reuse the Host Secret only when the selected ID still identifies that same client.
+          const selectedClientSecret = bodyClientSecret
+            || (selectedClientId === configuredClient.clientId ? configuredClient.clientSecret : '')
           if (!selectedClientId || !selectedClientSecret || selectedClientId.length > 512 || selectedClientSecret.length > 2048) {
             sendError(response, 400, 'invalid-oauth-client', '请填写有效的 OAuth Client ID 和 Client Secret。')
             return

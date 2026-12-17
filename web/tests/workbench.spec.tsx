@@ -1748,7 +1748,10 @@ describe('gitee-ent-workbench', () => {
     const bridge = makeBridge()
     renderWorkbenchFrame(bridge)
 
-    await screen.findByDisplayValue('preset-client-id')
+    const settings = await screen.findByText('OAuth 回调地址与客户端配置')
+    const disclosure = settings.closest('details') as HTMLDetailsElement
+    expect(disclosure.open).toBe(false)
+    expect(screen.getByRole('link', { name: '管理 Gitee OAuth 应用' }).getAttribute('href')).toBe('https://gitee.com/oauth/applications')
     expect(screen.getByText('Host 已保存 OAuth 配置')).toBeTruthy()
     expect(screen.getByText('企业令牌已配置')).toBeTruthy()
 
@@ -1759,6 +1762,71 @@ describe('gitee-ent-workbench', () => {
     await waitFor(() => {
       expect(bridge.navigateExternal).toHaveBeenCalledWith('https://gitee.com/oauth/authorize?state=preset')
     })
+  })
+
+  it('keeps a Desktop OAuth link available to reopen or copy after the browser page is closed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({
+          connected: false,
+          user: null,
+          oauthExpiresAt: null,
+          mcpTokenConfigured: false,
+          desktop: true,
+          oauthClientId: 'desktop-client-id',
+          oauthSecretConfigured: true,
+        })
+      }
+      if (url === '/gitee-ent-workbench/api/oauth/start') {
+        return makeJsonResponse({
+          authorizationUrl: 'https://gitee.com/oauth/authorize?state=desktop-flow',
+          redirectUri: 'http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback',
+          desktop: true,
+        })
+      }
+      throw new Error('Unexpected fetch: ' + url)
+    }))
+
+    const bridge = makeBridge()
+    const { store } = renderWorkbenchFrame(bridge)
+    await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
+
+    fireEvent.click(screen.getByRole('button', { name: '使用 Gitee 授权' }))
+
+    const reopenButton = await screen.findByRole('button', { name: '重新打开 Gitee 授权' })
+    expect((screen.getByRole('button', { name: '使用 Gitee 授权' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: '复制授权链接' })).toBeTruthy()
+    expect(bridge.navigateExternal).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(reopenButton)
+    expect(bridge.navigateExternal).toHaveBeenCalledTimes(2)
+    expect(bridge.navigateExternal).toHaveBeenLastCalledWith('https://gitee.com/oauth/authorize?state=desktop-flow')
+
+    store.dispose()
+  })
+
+  it('allows entering a custom OAuth client after expanding the client settings', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({ connected: false, user: null, oauthExpiresAt: null, mcpTokenConfigured: false, oauthClientId: 'default-client-id', oauthSecretConfigured: true })
+      }
+      throw new Error(`Unexpected fetch: ${String(input)}`)
+    }))
+
+    renderWorkbenchFrame(makeBridge())
+    const disclosure = (await screen.findByText('OAuth 回调地址与客户端配置')).closest('details') as HTMLDetailsElement
+    fireEvent.click(disclosure.querySelector('summary')!)
+
+    expect(await screen.findByDisplayValue('default-client-id')).toBeTruthy()
+    expect(screen.getByLabelText('OAuth Client Secret').getAttribute('placeholder')).toBe('已由 Host 安全保存（留空可直接使用）')
+    fireEvent.change(screen.getByLabelText('OAuth Client ID'), { target: { value: 'my-client-id' } })
+    expect((screen.getByRole('button', { name: '使用 Gitee 授权' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByLabelText('OAuth Client Secret').getAttribute('placeholder')).toBe('请输入与此 Client ID 对应的 Client Secret')
+    fireEvent.change(screen.getByLabelText('OAuth Client Secret'), { target: { value: 'my-client-secret' } })
+    expect(screen.getByDisplayValue('my-client-id')).toBeTruthy()
+    expect((screen.getByLabelText('OAuth Client Secret') as HTMLInputElement).value).toBe('my-client-secret')
+    expect((screen.getByRole('button', { name: '使用 Gitee 授权' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('routes the Gitee account menu through DSH native settings and preserves other settings', async () => {

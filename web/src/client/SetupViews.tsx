@@ -127,6 +127,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     ? `${window.location.origin}${OAUTH_CALLBACK_PATH}`
     : OAUTH_CALLBACK_PATH)
   const { copied: callbackCopied, onCopy: copyCallback } = useClipboardCopy(callbackUrl)
+  const { copied: authorizationLinkCopied, onCopy: copyAuthorizationLink } = useClipboardCopy(snap.oauthAuthorizationUrl ?? '')
   const activeStep = currentSetupStep(snap.phase, snap.recoveryError?.kind)
 
   if (snap.phase === 'booting' || snap.phase === 'recovering') {
@@ -200,6 +201,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   }
 
   if (snap.phase === 'oauth') {
+    const hostSecretMatchesClient = snap.oauthSecretConfigured && clientId.trim() === (snap.oauthClientIdHint ?? '')
     const handleOAuthSubmit = (event: FormEvent) => {
       event.preventDefault()
       void store.startOAuth(clientId, clientSecret)
@@ -222,47 +224,72 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
 
           {snap.oauthNotice === 'failed' ? <FailureBanner message={t('oauthFailedBanner')} /> : null}
           {snap.error ? <FailureBanner message={snap.error.message} /> : null}
-
-          <div className={css.field}>
-            <span className={css.label}>{t('oauthCallbackLabel')}</span>
-            <div className={css.codeBox}>
-              <code className={css.codeText}>{callbackUrl}</code>
-              <Button variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyCallback}>
-                {callbackCopied ? t('copiedCallback') : t('copyCallback')}
-              </Button>
+          {snap.desktopHost && snap.oauthAuthorizationUrl ? (
+            <div className={css.authorizationRecovery}>
+              <p className={css.hint}>{t('oauthLinkHint')}</p>
+              <div className={css.actions}>
+                <Button type="button" variant="primary" size="sm" onClick={() => { store.reopenOAuthAuthorization() }}>
+                  {t('reopenOAuthAction')}
+                </Button>
+                <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
+                  {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
+                </Button>
+              </div>
             </div>
-            <p className={css.hint}>{t('oauthCallbackHint')}</p>
-          </div>
+          ) : null}
 
           <form className={css.form} onSubmit={handleOAuthSubmit}>
-            <label className={css.field}>
-              <span className={css.label}>{t('clientIdLabel')}</span>
-              <Input
-                value={clientId}
-                onChange={event => {
-                  setClientIdDirty(true)
-                  setClientId(event.target.value)
-                }}
-                placeholder={t('clientIdPlaceholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className={css.field}>
-              <span className={css.label}>{t('clientSecretLabel')}</span>
-              <Input
-                type="password"
-                value={clientSecret}
-                onChange={event => { setClientSecret(event.target.value) }}
-                placeholder={snap.oauthSecretConfigured ? t('clientSecretPreconfiguredPlaceholder') : t('clientSecretPlaceholder')}
-                autoComplete="new-password"
-              />
-            </label>
+            <p className={css.hint}>
+              {t('oauthClientSettingsHint')}{' '}
+              <a className={css.inlineLink} href="https://gitee.com/oauth/applications" target="_blank" rel="noreferrer">
+                {t('oauthClientSettingsLink')}
+              </a>
+            </p>
+            <details className={css.oauthSettings}>
+              <summary className={css.oauthSettingsSummary}>{t('oauthClientSettingsSummary')}</summary>
+              <div className={css.oauthSettingsFields}>
+                <div className={css.field}>
+                  <span className={css.label}>{t('oauthCallbackLabel')}</span>
+                  <div className={css.codeBox}>
+                    <code className={css.codeText}>{callbackUrl}</code>
+                    <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyCallback}>
+                      {callbackCopied ? t('copiedCallback') : t('copyCallback')}
+                    </Button>
+                  </div>
+                  <p className={css.hint}>{t('oauthCallbackHint')}</p>
+                </div>
+                <label className={css.field}>
+                  <span className={css.label}>{t('clientIdLabel')}</span>
+                  <Input
+                    value={clientId}
+                    onChange={event => {
+                      setClientIdDirty(true)
+                      setClientId(event.target.value)
+                    }}
+                    placeholder={t('clientIdPlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className={css.field}>
+                  <span className={css.label}>{t('clientSecretLabel')}</span>
+                  <Input
+                    type="password"
+                    value={clientSecret}
+                    onChange={event => { setClientSecret(event.target.value) }}
+                    placeholder={hostSecretMatchesClient
+                      ? t('clientSecretPreconfiguredPlaceholder')
+                      : t('clientSecretForCustomClientPlaceholder')}
+                    autoComplete="new-password"
+                  />
+                </label>
+              </div>
+            </details>
             <div className={css.actions}>
               <Button
                 type="submit"
                 variant="primary"
-                disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !snap.oauthSecretConfigured)}
+                disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !hostSecretMatchesClient)}
               >
                 {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
               </Button>
