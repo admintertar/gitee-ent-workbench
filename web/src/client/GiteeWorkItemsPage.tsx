@@ -179,6 +179,13 @@ const titleKey = {
 const DETAIL_SPLITTER_HEIGHT = 12
 const DETAIL_SECTION_MIN_HEIGHT = 112
 const DETAIL_SPLITTER_KEY_STEP = 3
+const DETAIL_PANEL_MIN_WIDTH = 420
+const DETAIL_PANEL_MAX_WIDTH = 820
+const DETAIL_PANEL_KEY_STEP = 32
+
+function detailPanelMaxWidth(): number {
+  return Math.min(DETAIL_PANEL_MAX_WIDTH, window.innerWidth * 0.4)
+}
 
 function detailSummaryShareBounds(splitHeight: number): { readonly min: number; readonly max: number } {
   const availableHeight = Math.max(1, splitHeight - DETAIL_SPLITTER_HEIGHT)
@@ -209,12 +216,16 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const sessionStatuses = useSessionStatus(statuses => statuses)
   const listRef = useRef<HTMLDivElement>(null)
   const detailSplitRef = useRef<HTMLDivElement>(null)
+  const detailPanelRef = useRef<HTMLElement>(null)
   const detailSplitterDrag = useRef<{ readonly pointerId: number; readonly startY: number; readonly startShare: number; readonly splitHeight: number } | undefined>(undefined)
+  const detailPanelDrag = useRef<{ readonly pointerId: number; readonly startX: number; readonly startWidth: number } | undefined>(undefined)
   const scrollbarHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [detailPointerActive, setDetailPointerActive] = useState(false)
   const [detailSummaryShare, setDetailSummaryShare] = useState(50)
   const [detailSplitHeight, setDetailSplitHeight] = useState(0)
   const [detailSplitterDragging, setDetailSplitterDragging] = useState(false)
+  const [detailPanelWidth, setDetailPanelWidth] = useState<number>()
+  const [detailPanelResizing, setDetailPanelResizing] = useState(false)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
   const [composerSession, setComposerSession] = useState<{
@@ -410,6 +421,43 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     revealDetailScrollbars()
   }
 
+  const onDetailPanelPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    detailPanelDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth(),
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDetailPanelResizing(true)
+  }
+
+  const onDetailPanelPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = detailPanelDrag.current
+    if (drag === undefined || drag.pointerId !== event.pointerId) return
+    const width = Math.max(DETAIL_PANEL_MIN_WIDTH, Math.min(detailPanelMaxWidth(), drag.startWidth + drag.startX - event.clientX))
+    setDetailPanelWidth(width)
+  }
+
+  const stopDetailPanelResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (detailPanelDrag.current?.pointerId !== event.pointerId) return
+    detailPanelDrag.current = undefined
+    setDetailPanelResizing(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  const onDetailPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const currentWidth = detailPanelWidth ?? detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth()
+    const change = event.key === 'ArrowLeft' ? DETAIL_PANEL_KEY_STEP
+      : event.key === 'ArrowRight' ? -DETAIL_PANEL_KEY_STEP
+        : event.key === 'Home' ? DETAIL_PANEL_MIN_WIDTH - currentWidth
+        : event.key === 'End' ? detailPanelMaxWidth() - currentWidth : undefined
+    if (change === undefined) return
+    event.preventDefault()
+    setDetailPanelWidth(Math.max(DETAIL_PANEL_MIN_WIDTH, Math.min(detailPanelMaxWidth(), currentWidth + change)))
+  }
+
   useEffect(() => () => {
     if (scrollbarHideTimer.current !== undefined) window.clearTimeout(scrollbarHideTimer.current)
   }, [])
@@ -438,7 +486,8 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   }, [isLoading, snap.issuePage?.hasMore, store])
 
   return (
-    <main className={css.page}>
+    <main className={cx(css.page, selectedItem !== undefined && css.pageWithDetails)}
+      style={detailPanelWidth === undefined ? undefined : { '--work-item-detail-width': detailPanelWidth + 'px' } as CSSProperties}>
       <header className={css.header} data-window-drag>
         <div><h1>{t(titleKey[category])}</h1><p>{snap.activeProject?.program.name}</p></div>
         <span>{`${issues.length} / ${total}`}</span>
@@ -494,8 +543,16 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
       {selectedItem ? <Portal><>
         <button type="button" className={css.detailBackdrop} aria-label={t('workItemCloseDetails')}
           onClick={() => { store.setSelectedWorkItemId(undefined) }} />
-        <aside className={cx(css.detailPanel, detailPointerActive && css.detailScrollbarsVisible)}
+        <aside ref={detailPanelRef} className={cx(css.detailPanel, css.detailPanelDocked, detailPanelResizing && css.detailPanelResizing, detailPointerActive && css.detailScrollbarsVisible)}
+          style={detailPanelWidth === undefined ? undefined : { '--work-item-detail-width': detailPanelWidth + 'px' } as CSSProperties}
           aria-label={t('workItemDetails')} onWheel={revealDetailScrollbars} onScrollCapture={revealDetailScrollbars}>
+          <div className={css.detailPanelResizeHandle} role="separator" tabIndex={0} aria-orientation="vertical"
+            aria-label={t('workItemResizeDetailPanel')} aria-valuemin={DETAIL_PANEL_MIN_WIDTH}
+            aria-valuemax={Math.round(detailPanelMaxWidth())} aria-valuenow={Math.round(detailPanelWidth ?? detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth())}
+            onPointerDown={onDetailPanelPointerDown} onPointerMove={onDetailPanelPointerMove}
+            onPointerUp={stopDetailPanelResize} onPointerCancel={stopDetailPanelResize}
+            onLostPointerCapture={() => { detailPanelDrag.current = undefined; setDetailPanelResizing(false) }}
+            onKeyDown={onDetailPanelKeyDown} />
           <header className={css.detailHeader}>
             <div className={css.detailHeading}>
               <h2>{detailString(detailed, 'title') ?? selectedItem.title}</h2>
