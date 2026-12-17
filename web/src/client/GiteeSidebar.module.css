@@ -223,9 +223,7 @@
   display: none;
   align-items: center;
   gap: 0;
-  padding: 0 0 0 12px;
   margin: 7px 9px 0 0;
-  background: var(--dsw-specific-sidebar-fill);
   z-index: 1;
 }
 
@@ -237,13 +235,23 @@
   background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-specific-sidebar-fill);
 }
 
-.workItemRow:hover .rowActions,
-.workItemRow:focus-within .rowActions {
-  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-specific-sidebar-fill);
+/* The macOS sidebar is translucent, so an opaque hover fill would read brighter
+   than the column around it. Use the same alpha fill as DSH's own session rows. */
+:global(html[data-platform='darwin']) .workItemRow:hover .workItemCard:not(.workItemCardSelected),
+:global(html[data-platform='darwin']) .workItemRow:focus-within .workItemCard:not(.workItemCardSelected) {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.workItemRow:has(.workItemCardSelected) .rowActions {
-  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+/* The actions sit over the card's top-right corner without a fill of their own,
+   so they work on any card background. While they show, fade out the first
+   line of card text beneath them (three 22px buttons, 3px of which overhang
+   the card's content box). */
+.workItemRow:has(.rowActions > *):hover .workItemMain,
+.workItemRow:has(.rowActions > *):focus-within .workItemMain {
+  mask-image: linear-gradient(to left, transparent 64px, #000 80px), linear-gradient(#000, #000);
+  mask-size: 100% 20px, 100% 100%;
+  mask-position: 0 0, 0 20px;
+  mask-repeat: no-repeat;
 }
 
 .iconButton {
@@ -263,21 +271,27 @@
 .iconButton:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 .pinnedAction { color: var(--dsw-alias-label-primary); }
 
-@media (hover: none) { .rowActions { display: inline-flex; } }
+@media (hover: none) {
+  .rowActions { display: inline-flex; }
+
+  .workItemRow:has(.rowActions > *) .workItemMain {
+    mask-image: linear-gradient(to left, transparent 64px, #000 80px), linear-gradient(#000, #000);
+    mask-size: 100% 20px, 100% 100%;
+    mask-position: 0 0, 0 20px;
+    mask-repeat: no-repeat;
+  }
+}
 
 .workItemCard:focus-visible {
   outline: 2px solid var(--dsw-alias-border-selected);
   outline-offset: 1px;
 }
 
+/* Match DSH's native selected session row. The alpha fill also blends with
+   the translucent macOS sidebar, where an opaque accent reads too bright. */
 .workItemCardSelected {
-  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  background: var(--dsw-alias-interactive-bg-hover);
   border-color: var(--dsw-alias-border-selected);
-}
-
-:global(html[data-platform='darwin']) .workItemCard.workItemCardSelected {
-  background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
-  background-image: none;
 }
 
 .workItemCardArchived {
