@@ -86,9 +86,6 @@ export function GiteeAccountLauncher({
     if (id === 'settings') {
       triggerRef.current?.focus()
       openSettings?.('gitee-account')
-    } else if (id === 'deepseek-account') {
-      triggerRef.current?.focus()
-      openSettings?.('account')
     } else if (id === 'logout') {
       void store.logout()
     }
@@ -131,11 +128,6 @@ export function GiteeAccountLauncher({
       label: t('accountSettings'),
       icon: <IconSettingsOutlineRegular size={14} />,
       ...(settingsShortcut === undefined ? {} : { shortcut: settingsShortcut }),
-    },
-    {
-      id: 'deepseek-account',
-      label: t('deepSeekAccountSettings'),
-      icon: <IconUserOutlineRegular size={14} />,
     },
     ...(signedIn
       ? [
