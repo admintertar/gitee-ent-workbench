@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { useEffect, useState, type ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionListState, SessionReference, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -13,7 +13,7 @@ import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../sr
 import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
 import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
-import { GiteeTasksPage } from '../src/client/GiteeWorkItemsPage.tsx'
+import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from '../src/client/GiteeWorkItemsPage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
 import { buildWorkItemPrompt, classifyWorkItemCategory } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
@@ -474,6 +474,44 @@ describe('gitee-ent-workbench', () => {
       },
     }
   }
+
+  it('marks the overview, repository and knowledge page headers for window dragging', async ({ onTestFinished }) => {
+    const { store, bridge } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    const t = makeT()
+    const overviewProps = { store, bridge, t, renderFactorySlot: () => null } as Parameters<typeof WorkbenchPage>[0]
+    const { container } = render(<>
+      <WorkbenchPage {...overviewProps} />
+      <GiteeRepositoriesPage store={store} bridge={bridge} t={t} />
+      <GiteeKnowledgePage t={t} />
+    </>)
+
+    expect(screen.getByRole('heading', { name: 'Unified Platform' }).closest('header[data-window-drag]')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: zh.panelRepositories, level: 1 }).closest('header[data-window-drag]')).toBeTruthy()
+    const knowledgeHeader = screen.getByRole('heading', { name: zh.panelKnowledge }).closest('main')?.firstElementChild
+    expect(knowledgeHeader?.matches('header[data-window-drag][aria-hidden="true"]')).toBe(true)
+    expect(container.querySelectorAll('[data-window-drag]')).toHaveLength(3)
+  })
+
+  it.each([
+    { Page: GiteeRequirementsPage, category: 'requirement', title: zh.filterRequirement },
+    { Page: GiteeTasksPage, category: 'task', title: zh.filterTask },
+    { Page: GiteeBugsPage, category: 'bug', title: zh.filterBug },
+  ] as const)('marks the $category page header for window dragging', async ({ Page, category, title }) => {
+    const { store, bridge } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    const Inline = ({ children }: { readonly children: ReactNode }) => <>{children}</>
+    const props = {
+      store, bridge, category, t: makeT(),
+      useSessions: () => emptySessions, useSessionStatus: () => new Map(),
+      useDocumentPortal: () => Inline, SessionProvider: Inline, renderSlot: () => null, renderFactorySlot: () => null,
+    } as Parameters<typeof GiteeTasksPage>[0]
+    const { container } = render(<Page {...props} />)
+
+    expect(screen.getByRole('heading', { name: title, level: 1 }).closest('header[data-window-drag]')).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: zh.searchWorkItems }).closest('[data-window-drag]')).toBeNull()
+    expect(container.querySelectorAll('[data-window-drag]')).toHaveLength(1)
+  })
 
   it('pre-binds a work-item composer before exposing it and activates after its first prompt', async ({ onTestFinished }) => {
     const { store, createBinding, discardDraft } = await createComposerStore()

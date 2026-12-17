@@ -28,7 +28,7 @@ export function GiteeRepositoriesPage({ store, bridge, t }: GiteeRepositoriesPag
 
   return (
     <main className={css.page}>
-      <header className={css.header}>
+      <header className={css.header} data-window-drag>
         <div>
           <h1>{t('panelRepositories')}</h1>
           {active ? <p>{`${active.enterprise.name} / ${active.program.name}`}</p> : null}

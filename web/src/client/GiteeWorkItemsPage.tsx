@@ -439,7 +439,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
 
   return (
     <main className={css.page}>
-      <header className={css.header}>
+      <header className={css.header} data-window-drag>
         <div><h1>{t(titleKey[category])}</h1><p>{snap.activeProject?.program.name}</p></div>
         <span>{`${issues.length} / ${total}`}</span>
       </header>

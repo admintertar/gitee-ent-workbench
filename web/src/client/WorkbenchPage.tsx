@@ -45,7 +45,7 @@ export function WorkbenchPage({ store, t, renderFactorySlot }: WorkbenchPageProp
 
   return (
     <main className={css.page}>
-      <header className={css.header}>
+      <header className={css.header} data-window-drag>
         <span>{active.enterprise.name}</span>
         <h1>{active.program.name}</h1>
         {active.program.description ? <p>{active.program.description}</p> : null}

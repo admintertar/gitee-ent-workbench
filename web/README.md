@@ -6,6 +6,8 @@ Client 保留 DSH 原生左侧栏、设置面板、会话引擎和其他插件�
 
 Gitee 菜单注册在 single slot `settings.launcher`，优先级为 `-100`。菜单项“设置”打开 Gitee 账号设置，“Deepseek账号与余额”打开 DSH 原生 `account` 设置分区。
 
+在 macOS Desktop 中，项目概览、代码仓库、知识库、需求、任务和缺陷六个主面板的顶部区域使用 DSH 的 `data-window-drag` 标记拖动窗口。页面顶部留白归标题行所有，并计入桌面窗口控件间距。知识库保留居中的内容卡片，由独立的顶部空白行提供拖动区域。
+
 ## 主要源码
 
 - src/client/index.ts 注册 DSH slots、菜单、设置分区和工作台视图。

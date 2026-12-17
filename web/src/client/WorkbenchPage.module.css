@@ -1,9 +1,18 @@
 .page {
+  --page-top-inset: 36px;
   min-width: 0;
   min-height: 100%;
-  padding: 36px 40px;
+  padding: 0 40px var(--page-top-inset);
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
+}
+
+.header {
+  padding-top: var(--page-top-inset);
+}
+
+:global([data-platform='darwin']) .header {
+  padding-top: calc(var(--page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 .header > span {
@@ -105,6 +114,7 @@
 
 @media (max-width: 720px) {
   .page {
-    padding: 24px 18px;
+    --page-top-inset: 24px;
+    padding-inline: 18px;
   }
 }
