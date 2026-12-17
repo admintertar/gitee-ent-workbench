@@ -294,7 +294,7 @@ export function apply(ctx: Context): void {
     yield ctx.slots.register({
       name: 'settings.section',
       id: 'gitee-account',
-      order: -10,
+      order: -20,
       label: () => t('giteeAccountSettingsTitle'),
       locale: NS,
       inject: () => slotInjected,

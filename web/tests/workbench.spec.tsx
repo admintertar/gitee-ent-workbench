@@ -1747,8 +1747,9 @@ describe('gitee-ent-workbench', () => {
     expect(registerSpecs.find(spec => spec.name === 'settings.launcher')?.priority).toBe(-100)
     expect(registerSpecs.filter(spec => spec.name === 'settings.section').map(spec => ({
       id: spec.id,
+      order: spec.order,
       label: typeof spec.label === 'function' ? spec.label() : spec.label,
-    }))).toEqual([{ id: 'gitee-account', label: 'giteeAccountSettingsTitle' }])
+    }))).toEqual([{ id: 'gitee-account', order: -20, label: 'giteeAccountSettingsTitle' }])
     expect(registerSpecs.filter(spec => spec.name === 'settings.section.icon').map(spec => spec.id)).toEqual(['gitee-account'])
     expect(registerSpecs.filter(spec => spec.name === 'shell.overlay')).toEqual([])
 
