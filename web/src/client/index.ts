@@ -37,6 +37,7 @@ import {
 import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
 import { GiteeDeepSeekAccountSection } from './GiteeDeepSeekAccountSection.tsx'
+import { GiteeDeepSeekPlatformPage } from './GiteeDeepSeekPlatformPage.tsx'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from './GiteeWorkItemsPage.tsx'
 import { GiteeSidebar } from './GiteeSidebar.tsx'
@@ -112,8 +113,10 @@ export function apply(ctx: Context): void {
 
   const bridge = createBridge(ctx)
   const store = createWorkbenchStore(bridge)
+  const nativePlatform = (globalThis as typeof globalThis & { dshPlatform?: WorkbenchSlotInjected['deepSeekPlatform'] }).dshPlatform
+  const initialAccount = ctx.accountUi.getSnapshot()
   let accountPanelSnapshot: import('./WorkbenchSlotInjected.ts').DeepSeekAccountSettingsSnapshot = {
-    view: ctx.accountUi.getSnapshot().view, details: undefined, failed: ctx.accountUi.getSnapshot().failed,
+    ...initialAccount, details: undefined, revision: 0,
   }
   const accountPanelListeners = new Set<() => void>()
   const publishAccountPanel = (snapshot: import('./WorkbenchSlotInjected.ts').DeepSeekAccountSettingsSnapshot): void => {
@@ -122,6 +125,13 @@ export function apply(ctx: Context): void {
   }
   let accountRequestRevision = 0
   let accountRefresh: Promise<void> | undefined
+  let platformPage: import('./WorkbenchSlotInjected.ts').DeepSeekPlatformPageSnapshot = { page: null }
+  let platformPageOwner: ((reason: 'returned' | 'superseded') => void) | undefined
+  let platformPageToken: object | undefined
+  const publishPlatformPage = (page: 'usage' | 'top-up' | null): void => {
+    platformPage = { page }
+    for (const listener of accountPanelListeners) listener()
+  }
   const refreshDeepSeekAccount = (): Promise<void> => {
     if (accountPanelSnapshot.view?.status !== 'credential-stored') return Promise.resolve()
     if (accountRefresh !== undefined) return accountRefresh
@@ -152,8 +162,36 @@ export function apply(ctx: Context): void {
         getSnapshot: () => accountPanelSnapshot,
         subscribe: listener => { accountPanelListeners.add(listener); return () => { accountPanelListeners.delete(listener) } },
       },
+      deepSeekPlatformPage: {
+        getSnapshot: () => platformPage,
+        subscribe: listener => { accountPanelListeners.add(listener); return () => { accountPanelListeners.delete(listener) } },
+      },
     }, refreshDeepSeekAccount,
     openDeepSeekSignIn: () => { ctx.get('accountSignIn')?.open() },
+    openDeepSeekPlatformPage: (page, onClose) => {
+      if (nativePlatform === undefined) return undefined
+      const previous = platformPageOwner
+      const own = {}
+      platformPageToken = own
+      platformPageOwner = onClose
+      publishPlatformPage(page)
+      previous?.('superseded')
+      return () => {
+        if (platformPageToken !== own) return
+        platformPageToken = undefined
+        platformPageOwner = undefined
+        publishPlatformPage(null)
+      }
+    },
+    ...(nativePlatform === undefined ? {} : { deepSeekPlatform: nativePlatform }),
+    closeDeepSeekPlatformPage: () => {
+      if (platformPage.page === null) return
+      const retiring = platformPageOwner
+      platformPageToken = undefined
+      platformPageOwner = undefined
+      publishPlatformPage(null)
+      retiring?.('returned')
+    },
     deepSeekAccount: {
       hasRunningTasks: async () => {
         const result = await ctx.remote.account.hasRunningAccountTasks()
@@ -166,14 +204,25 @@ export function apply(ctx: Context): void {
       },
     },
   }
+  const t = ctx.locale.bind(NS)
   ctx.remoteAccess.whenAccess('account/watch', () => {
-    const releaseAccountChange = ctx.on('account-ui/change', (state) => {
-      accountRequestRevision++
-      accountRefresh = undefined
-      publishAccountPanel({ view: state.view, details: undefined, failed: state.failed })
-      void refreshDeepSeekAccount()
+    const initialAccount = ctx.accountUi.getSnapshot()
+    if (accountPanelSnapshot.view === undefined && initialAccount.view !== undefined) {
+      publishAccountPanel({ ...accountPanelSnapshot, ...initialAccount, details: undefined, revision: accountPanelSnapshot.revision + 1 })
+    }
+    const releaseAccountChange = ctx.on('account-ui/change', (state, reset) => {
+      if (reset) {
+        accountRequestRevision++
+        accountRefresh = undefined
+      }
+      publishAccountPanel({
+        ...accountPanelSnapshot,
+        view: state.view,
+        ...(reset ? { details: undefined } : {}),
+        failed: state.failed,
+        revision: accountPanelSnapshot.revision + (reset ? 1 : 0),
+      })
     })
-    const releaseAccountRefresh = ctx.on('account-ui/refresh', () => refreshDeepSeekAccount())
     const releaseAccountSection = ctx.slots.inject('settings.section', function* () {
       yield ctx.slots.register({
         name: 'settings.section',
@@ -187,14 +236,15 @@ export function apply(ctx: Context): void {
     })
     return () => {
       releaseAccountSection()
-      releaseAccountRefresh()
       releaseAccountChange()
       accountRequestRevision++
       accountRefresh = undefined
-      publishAccountPanel({ view: undefined, details: undefined, failed: false })
+      platformPageToken = undefined
+      platformPageOwner = undefined
+      publishPlatformPage(null)
+      publishAccountPanel({ view: undefined, details: undefined, failed: false, revision: accountPanelSnapshot.revision + 1 })
     }
   })
-  const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.contextMenus.register({
     id: 'gitee-workbench-fork',
     target: 'session',
@@ -239,6 +289,11 @@ export function apply(ctx: Context): void {
     })
     return dispose
   })
+
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'gitee-deepseek-platform-page', locale: NS,
+    inject: () => slotInjected,
+  }, GiteeDeepSeekPlatformPage))
 
   /** Reconcile project navigation inside the live DSH main-panel declaration. */
   ctx.slots.inject('main', function* () {
