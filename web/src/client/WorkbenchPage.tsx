@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import type { NS } from './locales.ts'
-import { buildWorkItemPrompt } from './normalize.ts'
 import { SetupViews } from './SetupViews.tsx'
 import { useWorkbenchSnapshot } from './workbenchStore.ts'
 import css from './WorkbenchPage.module.css'
@@ -32,16 +31,6 @@ export function WorkbenchPage({ store, t, renderFactorySlot }: WorkbenchPageProp
   const active = snap.activeProject
   if (!active) return null
   const repositories = snap.projectData?.repositories ?? []
-  const selectedItem = snap.issuePage?.issues.find(item => item.id === snap.selectedWorkItemId)
-  const context = selectedItem
-    ? buildWorkItemPrompt({
-      enterpriseName: active.enterprise.name,
-      programName: active.program.name,
-      localRootPath: active.binding.localRootPath,
-      repositories,
-      item: selectedItem,
-    })
-    : undefined
 
   return (
     <main className={css.page}>
@@ -62,12 +51,6 @@ export function WorkbenchPage({ store, t, renderFactorySlot }: WorkbenchPageProp
           <code>{active.binding.localRootPath}</code>
         </section>
       </div>
-      {context ? (
-        <section className={css.context}>
-          <h2>{t('overviewSelectedWorkItem')}</h2>
-          <pre>{context}</pre>
-        </section>
-      ) : null}
     </main>
   )
 }

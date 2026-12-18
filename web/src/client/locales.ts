@@ -238,7 +238,6 @@ export const zh = {
   accountMenuAria: '账号与工作台菜单',
   overviewDescription: '查看当前企业项目、代码仓库与本地执行目录。',
   overviewRepositoriesSummary: '已关联 {count} 个代码仓库',
-  overviewSelectedWorkItem: '当前工作项上下文',
 } as const
 
 export type WorkbenchLocaleKey = keyof typeof zh
@@ -480,5 +479,4 @@ export const en: Record<WorkbenchLocaleKey, string> = {
   accountMenuAria: 'Account and workbench menu',
   overviewDescription: 'View the current enterprise project, its repositories, and local execution directory.',
   overviewRepositoriesSummary: '{count} linked repositories',
-  overviewSelectedWorkItem: 'Selected work item context',
 }

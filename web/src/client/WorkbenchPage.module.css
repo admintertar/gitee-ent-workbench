@@ -50,8 +50,7 @@
   gap: 12px;
 }
 
-.card,
-.context {
+.card {
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -66,8 +65,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.cardTitle h2,
-.context h2 {
+.cardTitle h2 {
   margin: 0;
   font-size: 13px;
   line-height: 20px;
@@ -94,22 +92,6 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.context {
-  margin-top: 16px;
-}
-
-.context pre {
-  max-height: 360px;
-  overflow: auto;
-  margin: 12px 0 0;
-  color: var(--dsw-alias-label-secondary);
-  font-family: var(--ds-font-family-code);
-  font-size: 12px;
-  line-height: 19px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 720px) {

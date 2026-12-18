@@ -495,6 +495,19 @@ describe('gitee-ent-workbench', () => {
     expect(container.querySelectorAll('[data-window-drag]')).toHaveLength(3)
   })
 
+  it('keeps selected work-item context off the project overview', async ({ onTestFinished }) => {
+    const { store, bridge } = await createComposerStore()
+    onTestFinished(() => store.dispose())
+    store.setSelectedWorkItemId(45)
+    const props = { store, bridge, t: makeT(), renderFactorySlot: () => null } as Parameters<typeof WorkbenchPage>[0]
+
+    const { container } = render(<WorkbenchPage {...props} />)
+
+    expect(await screen.findByRole('heading', { name: 'Unified Platform' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '当前工作项上下文' })).toBeNull()
+    expect(container.querySelector('pre')).toBeNull()
+  })
+
   it.each([
     { Page: GiteeRequirementsPage, category: 'requirement', title: zh.filterRequirement },
     { Page: GiteeTasksPage, category: 'task', title: zh.filterTask },
