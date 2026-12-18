@@ -9,6 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
+import { createRepositoryCount, createWorkItemCount } from '../src/client/GiteeMainPanels.tsx'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
 import { GiteeDeepSeekAccountSection } from '../src/client/GiteeDeepSeekAccountSection.tsx'
@@ -264,6 +265,34 @@ afterEach(() => {
 })
 
 describe('gitee-ent-workbench', () => {
+  it('hides panel counts while the sidebar is collapsed', () => {
+    const snapshot = {
+      projectData: {
+        repositories: [{ id: 1, name: 'repo', path: 'group/repo', raw: {} }],
+        overview: { categoryCounts: { requirement: 2, task: 3, bug: 4 }, raw: {} },
+      },
+    }
+    const store = {
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+    } as unknown as WorkbenchStore
+
+    const RepositoryCount = createRepositoryCount(store)
+    const TaskCount = createWorkItemCount(store, 'task')
+    const CountHarness = ({ wide }: { readonly wide: boolean }) => (
+      <>
+        <RepositoryCount wide={wide} />
+        <TaskCount wide={wide} />
+      </>
+    )
+
+    const { rerender } = render(<CountHarness wide={false} />)
+    expect(document.body.textContent).toBe('')
+
+    rerender(<CountHarness wide={true} />)
+    expect(document.body.textContent).toBe('13')
+  })
+
   it('reveals detail scrollbars after pointer or scroll activity and lets description scrolling hand off', () => {
     expect(workItemsCss).toContain('.detailPanel:not(.detailScrollbarsVisible)')
     expect(workItemsCss).toContain('transition: --dsh-scrollbar-thumb 100ms linear')
