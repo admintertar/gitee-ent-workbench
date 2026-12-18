@@ -35,6 +35,7 @@ export default defineConfig({
   test: {
     include: ['web/tests/**/*.spec.{ts,tsx}'],
     environment: 'jsdom',
+    setupFiles: ['web/tests/browser-setup.ts'],
     pool: 'forks',
   },
 })
