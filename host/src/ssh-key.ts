@@ -3,8 +3,8 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto'
 import { createServer, type Socket } from 'node:net'
 import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { Context } from '@deepseek-ai/cordis'
 
@@ -55,31 +55,41 @@ export async function createGiteeSshKey(ctx: Pick<Context, 'credentials'>): Prom
   return result
 }
 
-export async function startGiteeSshAgent(key: GiteeSshKey, dshHome = process.env.DSH_HOME): Promise<{
+export async function createGiteeSshAgent(key: GiteeSshKey, dshHome = process.env.DSH_HOME): Promise<{
   readonly socketPath: string
   readonly close: () => Promise<void>
 }> {
+  if (process.platform === 'win32') throw new Error('当前平台暂不支持插件托管的 OpenSSH agent socket。')
   const home = dshHome?.trim() || join(homedir(), '.dsh')
   const parent = join(resolve(home), 'gitee-ent-workbench')
   await mkdir(parent, { recursive: true, mode: 0o700 })
   await chmod(parent, 0o700)
   const directory = await mkdtemp(join(parent, '.agent-'))
   await chmod(directory, 0o700)
-  const isolatedSocketPath = join(directory, 'agent.sock')
+  let socketPath = join(directory, 'agent.sock')
+  if (process.platform === 'darwin' && socketPath.length > 100) {
+    const shortDirectory = await mkdtemp(join(tmpdir(), 'zw-ssh-'))
+    await chmod(shortDirectory, 0o700)
+    socketPath = join(shortDirectory, 'agent.sock')
+  }
   const server = createServer(socket => handleConnection(socket, key))
   await new Promise<void>((resolvePromise, reject) => {
     server.once('error', reject)
-    server.listen(isolatedSocketPath, () => {
+    server.listen(socketPath, () => {
       server.removeListener('error', reject)
       resolvePromise()
     })
   })
-  await chmod(isolatedSocketPath, 0o600)
+  await chmod(socketPath, 0o600)
   return {
-    socketPath: isolatedSocketPath,
+    socketPath,
     close: async () => {
       await new Promise<void>((resolvePromise, reject) => server.close(error => error ? reject(error) : resolvePromise()))
-      await rm(directory, { recursive: true, force: true })
+      const socketDirectory = dirname(socketPath)
+      await Promise.all([
+        rm(directory, { recursive: true, force: true }),
+        ...(socketDirectory === directory ? [] : [rm(socketDirectory, { recursive: true, force: true })]),
+      ])
     },
   }
 }

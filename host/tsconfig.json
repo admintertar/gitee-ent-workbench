@@ -10,7 +10,7 @@
   "references": [
     { "path": "../../dsh/vendor/cordis" },
     { "path": "../../dsh/vendor/schemastery" },
-    { "path": "../../dsh/packages/host/webserver" },
+    { "path": "../../dsh/packages/host/webserver/tsconfig.host.json" },
     { "path": "../../dsh/packages/credentials/credentials" },
     { "path": "../../dsh/packages/mcp/mcp-manager" },
     { "path": "../../dsh/packages/storage/storage-domain" },
