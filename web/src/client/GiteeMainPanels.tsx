@@ -10,6 +10,7 @@ import {
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReactNode } from 'react'
 import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
+import css from './GiteeMainPanels.module.css'
 import type { NS } from './locales.ts'
 
 export {
@@ -41,19 +42,23 @@ export function BugsPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): Reac
 }
 
 export function createRepositoryCount(store: WorkbenchStore) {
-  return function RepositoryCount(_props: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
+  return function RepositoryCount({ wide }: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
     const snap = useWorkbenchSnapshot(store)
     const count = snap.projectData?.repositories.length ?? 0
-    return <span>{count}</span>
+    return <PanelCount wide={wide} count={count} />
   }
 }
 
 export function createWorkItemCount(store: WorkbenchStore, category: 'requirement' | 'task' | 'bug') {
-  return function WorkItemCount(_props: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
+  return function WorkItemCount({ wide }: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
     const snap = useWorkbenchSnapshot(store)
     const count = snap.projectData?.overview?.categoryCounts?.[category]
-    return count === undefined ? null : <span>{count}</span>
+    return count === undefined ? null : <PanelCount wide={wide} count={count} />
   }
+}
+
+function PanelCount({ wide, count }: { readonly wide: boolean; readonly count: number }): ReactNode {
+  return <span className={wide ? undefined : css.collapsedCount}>{count}</span>
 }
 
 export function createPanelLabel(t: PropsLocale<typeof NS>['t'], key: 'panelOverview' | 'panelRepositories' | 'panelKnowledge' | 'filterRequirement' | 'filterTask' | 'filterBug') {

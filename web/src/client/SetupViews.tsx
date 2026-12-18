@@ -149,8 +149,10 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   }
 
   if (snap.phase === 'recovery-error') {
-    const failure = snap.recoveryError
+    const failure = snap.error ?? snap.recoveryError
     const recent = snap.persisted.recentProject
+    const loadingChoices = snap.busyAction === 'enterprises' || snap.busyAction === 'programs'
+    const workbenchRouteUnavailable = failure?.status === 404 && failure.code === 'host-route-not-found'
     return (
       <section className={css.stage}>
         <div className={css.card}>
@@ -162,11 +164,19 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
             </div>
             <h1 className={css.title}>{t('recoveryErrorTitle')}</h1>
           </div>
-          {failure ? <FailureBanner message={failure.message} /> : null}
+          {failure ? <FailureBanner message={workbenchRouteUnavailable ? t('recoveryHostUnavailable') : failure.message} /> : null}
+          {loadingChoices ? (
+            <div className={css.loadingBlock} role="status">
+              <StateDot state="ongoing" size={14} />
+              <span>{t('loadingProjectChoices')}</span>
+            </div>
+          ) : null}
           <div className={cx(css.actions, css.actionsSpread)}>
-            <Button variant="ghost" size="sm" onClick={() => { void store.goToEnterprises() }}>
-              {t('recoveryPickProject')}
-            </Button>
+            {!workbenchRouteUnavailable ? (
+              <Button variant="ghost" size="sm" disabled={snap.busyAction !== null} onClick={() => { void store.goToEnterprises() }}>
+                {t('recoveryPickProject')}
+              </Button>
+            ) : null}
             <div className={css.actions}>
               {failure?.kind === 'unauthorized' ? (
                 <Button variant="primary" size="sm" onClick={() => { void store.logout() }}>
@@ -178,16 +188,12 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
                   {t('recoveryFixToken')}
                 </Button>
               ) : null}
-              {failure?.kind === 'not-found' ? (
-                <Button variant="primary" size="sm" onClick={() => { void store.goToPrograms() }}>
-                  {t('recoveryPickProject')}
-                </Button>
-              ) : null}
-              {failure?.kind !== 'unauthorized' && failure?.kind !== 'mcp-token-required' && failure?.kind !== 'not-found' ? (
+              {failure?.kind !== 'unauthorized' && failure?.kind !== 'mcp-token-required' ? (
                 <Button
                   variant="primary"
                   size="sm"
                   icon={<IconRefreshOutlineRegular size={14} />}
+                  disabled={snap.busyAction !== null}
                   onClick={() => { void store.bootstrap() }}
                 >
                   {t('recoveryRetry')}

@@ -148,6 +148,22 @@
   gap: 8px;
 }
 
+.sshKeyValue {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.sshKeyValue code {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+  font-size: 11px;
+  line-height: 18px;
+}
+
 .error {
   margin: 0 0 12px;
   color: var(--dsw-alias-state-error-primary);
