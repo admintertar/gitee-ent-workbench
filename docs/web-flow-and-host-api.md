@@ -28,7 +28,7 @@ OAuth 授权、选择企业、配置 MCP 企业令牌/选择企业项目、绑�
 ### 授权与选择项目
 
 1. 用户点击授权按钮后，页面调用 `POST /gitee-ent-workbench/api/oauth/start` 并跳转到返回的 Gitee 授权地址。
-2. Gitee 返回 `/gitee-ent-workbench/oauth/callback`。Host 校验一次性 OAuth state 和 HttpOnly state Cookie，兑换 OAuth Token、建立工作台会话，随后重定向回页面。Gitee OAuth 应用登记的回调地址需要与实际工作台地址一致。
+2. 本机 Web 和 DSH Desktop 都使用 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 按需启动共享回调监听器，以内存中的一次性 state 区分授权流程并兑换 OAuth Token。Web 回调完成后返回 Web 工作台，Desktop 回调落地页使用 `dsh://open` 唤回桌面端，桌面页面通过已认证的 DSH Host API 轮询授权状态。两端同时发起本机 OAuth 会争用共享回调端口。远程 Web profile 仍按其 WebServer origin 生成回调地址。
 3. 页面重新执行启动检查。有最近项目时继续恢复；首次使用时读取企业列表，由用户选择企业。
 4. 选择企业后，若 MCP 企业令牌尚未配置，页面提示用户在 Gitee 企业 MCP 页面创建或复制令牌，再粘贴保存。页面通过同源 `POST /gitee-ent-workbench/api/mcp-credential` 交给 Host。Host 保存到本机凭证服务，响应只包含配置状态。
 5. 页面使用企业 ID 读取项目列表，用户选择需要打开的业务项目。
@@ -50,9 +50,9 @@ XXX管理平台/
 
 ### 状态保存与当前实现缺口
 
-浏览器可持久化最近项目的企业 ID、项目 ID、本地根目录、Workspace ID 和 UI 偏好。OAuth Token、MCP 企业令牌、OAuth Client Secret 由 Host 管理。MCP 企业令牌已使用 DSH 本机凭证服务保存。
+浏览器可持久化最近项目的企业 ID、项目 ID、本地根目录、Workspace ID 和 UI 偏好。OAuth Client ID、OAuth Client Secret、OAuth Token 和 MCP 企业令牌均由 Host 管理，并保存在 DSH 本机凭证服务。使用相同 DSH Home 的 Web 与 Desktop Host 共用这些凭据。OAuth Client ID 只通过状态接口作为表单提示返回，不保存在浏览器 localStorage；Client Secret 不通过状态接口返回。
 
-Host 将 OAuth 会话记录保存在 DSH 本机凭证服务中，记录包含随机 Cookie 会话 ID、OAuth Token、用户摘要和到期时间。浏览器只持有随机 HttpOnly Cookie。Host 重启后若会话尚未过期，可恢复登录；会话过期或用户登出时删除记录。Gitee OAuth 不提供的 refresh token 不作假设，授权过期后重新授权。
+Host 将 OAuth 会话记录保存在 DSH 本机凭证服务中，记录包含随机 Cookie 会话 ID 或桌面会话标记、OAuth Token、用户摘要和到期时间。普通浏览器只持有随机 HttpOnly Cookie。Desktop 的回调结果由 DSH Desktop Provider 验证的 owner Peer 读取，不依赖 Electron WebView Cookie。Host 重启后若会话尚未过期，可恢复登录；会话过期或用户登出时删除记录。Gitee OAuth 不提供的 refresh token 不作假设，授权过期后重新授权。
 
 项目及本地目录绑定属于 DSH Web Client 状态。Web 使用 DSH Workspace Client 的目录选择与 Workspace 创建/打开能力，并保存企业 ID、项目 ID、本地目录与 Workspace ID 的映射。Host 不接收或自行解析浏览器选择的本地目录路径。
 
@@ -77,8 +77,8 @@ Host 为项目详情、关联仓库、项目概览统计和项目工作项提供
 
 | 方法与路径 | 请求 | 成功响应 |
 |---|---|---|
-| `GET /gitee-ent-workbench/api/status` | 无 | `{ "connected": false, "user": null, "oauthExpiresAt": null, "mcpTokenConfigured": false, "oauthClientId": null, "oauthSecretConfigured": false }`，授权时返回用户摘要和 ISO 格式 `oauthExpiresAt`。预配置 OAuth 时返回 Client ID 提示及 Secret 是否已配置 |
-| `POST /gitee-ent-workbench/api/oauth/start` | 可选 `{ "clientId", "clientSecret" }`。省略字段或传空字符串时使用 Host 预设值 | `{ "authorizationUrl", "redirectUri" }` 并设置 OAuth state Cookie |
+| `GET /gitee-ent-workbench/api/status` | 无 | `{ "connected": false, "user": null, "oauthExpiresAt": null, "mcpTokenConfigured": false, "oauthClientId": null, "oauthSecretConfigured": false }`，授权时返回用户摘要和 ISO 格式 `oauthExpiresAt`。Host 凭证服务中有 OAuth 配置时返回 Client ID 提示及 Secret 是否已配置 |
+| `POST /gitee-ent-workbench/api/oauth/start` | 可选 `{ "clientId", "clientSecret" }`。省略字段或传空字符串时使用 Host 凭证服务中保存的值。有效授权启动时，Host 保存提交的新 Client ID 与 Secret | `{ "authorizationUrl", "redirectUri" }` 并设置 OAuth state Cookie |
 | `GET /gitee-ent-workbench/oauth/callback` | Gitee 提供 `code`、`state` 或错误参数 | 校验 state，设置或清除 Cookie，返回 `200` HTML 落地页并导航回工作台 |
 | `POST /gitee-ent-workbench/api/oauth/logout` | 无 | `{ "ok": true }` 并清除工作台会话 |
 | `GET /gitee-ent-workbench/api/enterprises` | 无 | `{ "enterprises": [...] }` |
@@ -100,9 +100,15 @@ Host 为项目详情、关联仓库、项目概览统计和项目工作项提供
 
 未授权 API 返回 `gitee-unauthorized`。OAuth API 返回 `gitee-oauth-invalid` 表示 OAuth 凭证失效。项目 API 返回 `mcp-token-required` 表示尚未配置企业 MCP 令牌，返回 `mcp-token-invalid` 表示令牌已失效。Gitee 返回 403 时以 `gitee-forbidden` 表示当前凭证缺少资源权限。
 
-上表接口由 Host 提供。Web 自行调用 DSH Workspace 与会话客户端，保存最近项目、本地目录与 Workspace 绑定，并启动带工作项上下文的 DSH 会话。Host 不需要重复保存这些客户端状态。
+上表接口由 Host 提供。Desktop 环境下，状态接口额外返回 `desktop`、`oauthRedirectUri` 和 `oauthResult`，用于展示固定 loopback 回调地址并让工作台在系统浏览器授权期间轮询结果。Web 自行调用 DSH Workspace 与会话客户端，保存最近项目、本地目录与 Workspace 绑定，并启动带工作项上下文的 DSH 会话。Host 不需要重复保存这些客户端状态。
 
-OAuth callback 是匿名路由，只接受允许的 Host、可信导航来源及有效的 state Cookie 和进行中的一次性授权流程。JSON API 除 callback 外要求 owner Peer，写操作拒绝与 DSH Web origin 不匹配的 `Origin`。MCP 企业令牌只由 Host 传给 Gitee API 或 MCP Server，不出现在接口响应中。
+统一 OAuth callback 是匿名路由，只接受允许的 Host、可信导航来源及进行中的一次性授权流程。远程 Web 授权使用 HttpOnly state Cookie；本机 loopback 回调使用 Host 内存中的一次性 state 校验。Desktop 会话只由 DSH Desktop Provider 认证出的同一 owner Peer 读取。JSON API 除 callback 外要求 owner Peer，写操作拒绝与 DSH Web origin 不匹配的 `Origin`。MCP 企业令牌只由 Host 传给 Gitee API 或 MCP Server，不出现在接口响应中。
+
+## 统一 OAuth 回调端口
+
+DSH Desktop 默认 Host 端口为动态分配值，因此本机 OAuth 使用独立的共享回调端口。Host 默认绑定 `127.0.0.1:17878`，本机 Web 和 Desktop 共用该端口。可通过 Host 插件配置 `desktopOAuthCallbackPort` 调整，端口需在 1024 至 65535 之间，修改时必须在 Web 与 Desktop profile 配置相同值。若端口被占用，授权启动会显示统一回调地址不可用，不会启动外部授权。
+
+统一回调地址默认是 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Web 与 Desktop 从同一 Host 凭证项 `GITEE_ENT_WORKBENCH_OAUTH_CLIENT` 读取 OAuth Client ID 与 Secret。旧版本插件配置中的通用值和 Desktop 专用值会在启动时导入，后续修改会写入共享凭证项。使用不同 DSH Home 的 Host 各自保存一份配置。Client Secret 仅由 Host 读取和使用。
 
 ## MCP Server 接入
 

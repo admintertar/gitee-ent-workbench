@@ -1,7 +1,7 @@
 /** Main panel listing repositories linked to the active Gitee project. */
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
-import type { WorkbenchSlotInjected } from './GiteeSidebar.tsx'
+import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { OVERVIEW_PANEL_ID, useWorkbenchSnapshot } from './workbenchStore.ts'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './GiteeRepositoriesPage.module.css'
@@ -28,7 +28,7 @@ export function GiteeRepositoriesPage({ store, bridge, t }: GiteeRepositoriesPag
 
   return (
     <main className={css.page}>
-      <header className={css.header}>
+      <header className={css.header} data-window-drag>
         <div>
           <h1>{t('panelRepositories')}</h1>
           {active ? <p>{`${active.enterprise.name} / ${active.program.name}`}</p> : null}

@@ -93,7 +93,7 @@ function SetupProgress({ activeStep, t }: { readonly activeStep: number; readonl
 
 export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const snap = useWorkbenchSnapshot(store)
-  const [clientId, setClientId] = useState(snap.persisted.oauthClientId ?? snap.oauthClientIdHint ?? '')
+  const [clientId, setClientId] = useState(snap.oauthClientIdHint ?? '')
   const [clientIdDirty, setClientIdDirty] = useState(false)
   const [clientSecret, setClientSecret] = useState('')
   const [mcpToken, setMcpToken] = useState('')
@@ -108,12 +108,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   const [browseOpen, setBrowseOpen] = useState(false)
 
   useEffect(() => {
-    if (clientIdDirty || clientId) return
-    const nextClientId = snap.persisted.oauthClientId ?? snap.oauthClientIdHint
-    if (nextClientId) {
-      setClientId(nextClientId)
-    }
-  }, [clientIdDirty, clientId, snap.persisted.oauthClientId, snap.oauthClientIdHint])
+    if (clientIdDirty || !snap.oauthClientIdHint || snap.oauthClientIdHint === clientId) return
+    setClientId(snap.oauthClientIdHint)
+  }, [clientIdDirty, clientId, snap.oauthClientIdHint])
 
   useEffect(() => {
     if (snap.phase !== 'bind-directory') return
@@ -126,10 +123,11 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     }
   }, [snap.phase, snap.selectedEnterprise?.id, snap.pendingProgram?.id, snap.persisted.bindings])
 
-  const callbackUrl = typeof window !== 'undefined'
+  const callbackUrl = snap.oauthRedirectUri ?? (typeof window !== 'undefined'
     ? `${window.location.origin}${OAUTH_CALLBACK_PATH}`
-    : OAUTH_CALLBACK_PATH
+    : OAUTH_CALLBACK_PATH)
   const { copied: callbackCopied, onCopy: copyCallback } = useClipboardCopy(callbackUrl)
+  const { copied: authorizationLinkCopied, onCopy: copyAuthorizationLink } = useClipboardCopy(snap.oauthAuthorizationUrl ?? '')
   const activeStep = currentSetupStep(snap.phase, snap.recoveryError?.kind)
 
   if (snap.phase === 'booting' || snap.phase === 'recovering') {
@@ -151,8 +149,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   }
 
   if (snap.phase === 'recovery-error') {
-    const failure = snap.recoveryError
+    const failure = snap.error ?? snap.recoveryError
     const recent = snap.persisted.recentProject
+    const loadingChoices = snap.busyAction === 'enterprises' || snap.busyAction === 'programs'
     return (
       <section className={css.stage}>
         <div className={css.card}>
@@ -165,8 +164,14 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
             <h1 className={css.title}>{t('recoveryErrorTitle')}</h1>
           </div>
           {failure ? <FailureBanner message={failure.message} /> : null}
+          {loadingChoices ? (
+            <div className={css.loadingBlock} role="status">
+              <StateDot state="ongoing" size={14} />
+              <span>{t('loadingProjectChoices')}</span>
+            </div>
+          ) : null}
           <div className={cx(css.actions, css.actionsSpread)}>
-            <Button variant="ghost" size="sm" onClick={() => { void store.goToEnterprises() }}>
+            <Button variant="ghost" size="sm" disabled={snap.busyAction !== null} onClick={() => { void store.goToEnterprises() }}>
               {t('recoveryPickProject')}
             </Button>
             <div className={css.actions}>
@@ -180,16 +185,12 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
                   {t('recoveryFixToken')}
                 </Button>
               ) : null}
-              {failure?.kind === 'not-found' ? (
-                <Button variant="primary" size="sm" onClick={() => { void store.goToPrograms() }}>
-                  {t('recoveryPickProject')}
-                </Button>
-              ) : null}
-              {failure?.kind !== 'unauthorized' && failure?.kind !== 'mcp-token-required' && failure?.kind !== 'not-found' ? (
+              {failure?.kind !== 'unauthorized' && failure?.kind !== 'mcp-token-required' ? (
                 <Button
                   variant="primary"
                   size="sm"
                   icon={<IconRefreshOutlineRegular size={14} />}
+                  disabled={snap.busyAction !== null}
                   onClick={() => { void store.bootstrap() }}
                 >
                   {t('recoveryRetry')}
@@ -203,6 +204,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
   }
 
   if (snap.phase === 'oauth') {
+    const hostSecretMatchesClient = snap.oauthSecretConfigured && clientId.trim() === (snap.oauthClientIdHint ?? '')
     const handleOAuthSubmit = (event: FormEvent) => {
       event.preventDefault()
       void store.startOAuth(clientId, clientSecret)
@@ -226,49 +228,79 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
           {snap.oauthNotice === 'failed' ? <FailureBanner message={t('oauthFailedBanner')} /> : null}
           {snap.error ? <FailureBanner message={snap.error.message} /> : null}
 
-          <div className={css.field}>
-            <span className={css.label}>{t('oauthCallbackLabel')}</span>
-            <div className={css.codeBox}>
-              <code className={css.codeText}>{callbackUrl}</code>
-              <Button variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyCallback}>
-                {callbackCopied ? t('copiedCallback') : t('copyCallback')}
-              </Button>
-            </div>
-            <p className={css.hint}>{t('oauthCallbackHint')}</p>
-          </div>
-
           <form className={css.form} onSubmit={handleOAuthSubmit}>
-            <label className={css.field}>
-              <span className={css.label}>{t('clientIdLabel')}</span>
-              <Input
-                value={clientId}
-                onChange={event => {
-                  setClientIdDirty(true)
-                  setClientId(event.target.value)
-                }}
-                placeholder={t('clientIdPlaceholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className={css.field}>
-              <span className={css.label}>{t('clientSecretLabel')}</span>
-              <Input
-                type="password"
-                value={clientSecret}
-                onChange={event => { setClientSecret(event.target.value) }}
-                placeholder={snap.oauthSecretConfigured ? t('clientSecretPreconfiguredPlaceholder') : t('clientSecretPlaceholder')}
-                autoComplete="new-password"
-              />
-            </label>
-            <div className={css.actions}>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !snap.oauthSecretConfigured)}
-              >
-                {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
-              </Button>
+            <p className={css.hint}>
+              {t('oauthClientSettingsHint')}{' '}
+              <a className={css.inlineLink} href="https://gitee.com/oauth/applications" target="_blank" rel="noreferrer">
+                {t('oauthClientSettingsLink')}
+              </a>
+            </p>
+            <details className={css.oauthSettings}>
+              <summary className={css.oauthSettingsSummary}>{t('oauthClientSettingsSummary')}</summary>
+              <div className={css.oauthSettingsFields}>
+                <div className={css.field}>
+                  <span className={css.label}>{t('oauthCallbackLabel')}</span>
+                  <div className={css.codeBox}>
+                    <code className={css.codeText}>{callbackUrl}</code>
+                    <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copyCallback}>
+                      {callbackCopied ? t('copiedCallback') : t('copyCallback')}
+                    </Button>
+                  </div>
+                  <p className={css.hint}>{t('oauthCallbackHint')}</p>
+                </div>
+                <label className={css.field}>
+                  <span className={css.label}>{t('clientIdLabel')}</span>
+                  <Input
+                    value={clientId}
+                    onChange={event => {
+                      setClientIdDirty(true)
+                      setClientId(event.target.value)
+                    }}
+                    placeholder={t('clientIdPlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className={css.field}>
+                  <span className={css.label}>{t('clientSecretLabel')}</span>
+                  <Input
+                    type="password"
+                    value={clientSecret}
+                    onChange={event => { setClientSecret(event.target.value) }}
+                    placeholder={hostSecretMatchesClient
+                      ? t('clientSecretPreconfiguredPlaceholder')
+                      : t('clientSecretForCustomClientPlaceholder')}
+                    autoComplete="new-password"
+                  />
+                </label>
+              </div>
+            </details>
+            <div className={cx(css.actions, snap.desktopHost && snap.oauthAuthorizationUrl && css.authorizationActions)}>
+              {snap.desktopHost && snap.oauthAuthorizationUrl ? (
+                <>
+                  <div className={css.authorizationLinkActions}>
+                    <Button type="button" variant="outline" icon={<IconCopyOutlineRegular size={14} />} onClick={copyAuthorizationLink}>
+                      {authorizationLinkCopied ? t('copiedOAuthLink') : t('copyOAuthLinkAction')}
+                    </Button>
+                    <span className={css.oauthLinkExpiry}>{t('oauthLinkExpiry')}</span>
+                  </div>
+                  <Button type="button" variant="primary" icon={<IconLoadingOutlineRegular className={css.spinner} size={14} />}
+                    onClick={() => { store.reopenOAuthAuthorization() }}>
+                    {t('authorizing')}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={snap.busyAction === 'oauth-start' || !clientId.trim() || (!clientSecret && !hostSecretMatchesClient)}
+                  icon={snap.busyAction === 'oauth-start'
+                    ? <IconLoadingOutlineRegular className={css.spinner} size={14} />
+                    : undefined}
+                >
+                  {snap.busyAction === 'oauth-start' ? t('authorizing') : t('authorizeAction')}
+                </Button>
+              )}
             </div>
           </form>
         </div>

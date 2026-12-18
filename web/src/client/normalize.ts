@@ -7,6 +7,7 @@ import type {
   ProjectOverviewSnapshot,
   RepositorySummary,
   WorkItemCategory,
+  WorkItemFilterData,
   WorkItemSummary,
 } from './types.ts'
 
@@ -117,6 +118,23 @@ export function normalizeRepositories(payload: unknown): RepositorySummary[] {
   return result
 }
 
+/** Resolve a repository namespace path from the enterprise project API record. */
+export function repositoryPathOf(repository: RepositorySummary): string | undefined {
+  const raw = asRecord(repository.raw)
+  const namespace = asRecord(raw.namespace)
+  const namespacePath = asString(namespace.path)
+  const fullPath = asString(repository.fullName)
+    ?? asString(raw.path_with_namespace)
+    ?? asString(raw.full_name)
+    ?? (namespacePath === undefined ? undefined : namespacePath + '/' + repository.path)
+    ?? asString(raw.ssh_url)
+    ?? asString(raw.https_url)
+    ?? asString(repository.webUrl)
+  if (fullPath === undefined) return undefined
+  const normalized = fullPath.replace(/^(?:git@gitee\.com:|(?:ssh:\/\/git@|https:\/\/)gitee\.com\/)/iu, '').replace(/\.git$/iu, '')
+  return normalized.split('/').length >= 2 ? normalized : undefined
+}
+
 /** Classify Gitee issue payloads into requirement / task / bug / other. */
 export function classifyWorkItemCategory(raw: Record<string, unknown>, ident: string): {
   readonly category: WorkItemCategory
@@ -188,6 +206,11 @@ export function normalizeIssues(payload: unknown): { readonly issues: WorkItemSu
     const priorityLabel = asString(rec.priority_human) ?? asString(priorityObj.title) ?? asString(rec.priority)
     const assignee = asRecord(rec.assignee)
     const author = asRecord(rec.author)
+    const labels = Array.isArray(rec.labels) ? rec.labels.map((label) => {
+      if (typeof label === 'string') return label.trim()
+      const value = asRecord(label)
+      return asString(value.name) ?? asString(value.title) ?? ''
+    }).filter(Boolean) : []
     issues.push({
       id,
       ident,
@@ -196,7 +219,14 @@ export function normalizeIssues(payload: unknown): { readonly issues: WorkItemSu
       category,
       typeLabel,
       stateName,
+      stateId: asNumber(issueState.id) ?? asString(issueState.id) ?? asNumber(stateObj.id) ?? asString(stateObj.id)
+        ?? asNumber(rec.issue_state_id) ?? asString(rec.issue_state_id) ?? asNumber(rec.state_id) ?? asString(rec.state_id),
       priorityLabel,
+      labels,
+      createdAt: asString(rec.created_at),
+      planStartedAt: asString(rec.plan_started_at),
+      deadline: asString(rec.deadline),
+      assigneeId: asNumber(assignee.id) ?? asString(assignee.id),
       assigneeName: asString(assignee.name) ?? asString(assignee.login),
       authorName: asString(author.name) ?? asString(author.login),
       updatedAt: asString(rec.updated_at) ?? asString(rec.created_at),
@@ -262,6 +292,41 @@ export function normalizeIssuePage(payload: {
   }
 }
 
+/** Normalize enterprise members and issue states used by the work-item filters. */
+export function normalizeWorkItemFilterData(members: unknown, states: Readonly<Record<'requirement' | 'task' | 'bug', unknown>>): WorkItemFilterData {
+  const assignees = unwrapList(members).items.flatMap((value) => {
+    const member = asRecord(value)
+    const user = asRecord(member.user)
+    const id = asNumber(user.id) ?? asString(user.id) ?? asNumber(member.user_id) ?? asString(member.user_id)
+      ?? asNumber(member.id) ?? asString(member.id)
+    const name = asString(member.name) ?? asString(member.username) ?? asString(user.name) ?? asString(user.username)
+    return id === undefined || name === undefined ? [] : [{ id: String(id), name }]
+  })
+  const normalizeStates = (payload: unknown) => unwrapList(payload).items.flatMap((value) => {
+    const state = asRecord(value)
+    const id = asNumber(state.id) ?? asString(state.id)
+    const name = asString(state.title) ?? asString(state.name)
+    return id === undefined || name === undefined ? [] : [{ id: String(id), name }]
+  })
+  const uniqueStates = (entries: ReturnType<typeof normalizeStates>) => {
+    const byName = new Map<string, string[]>()
+    for (const entry of entries) {
+      const ids = byName.get(entry.name) ?? []
+      if (!ids.includes(entry.id)) ids.push(entry.id)
+      byName.set(entry.name, ids)
+    }
+    return [...byName].map(([name, ids]) => ({ id: ids.join(','), name }))
+  }
+  return {
+    assignees,
+    statesByCategory: {
+      requirement: uniqueStates(normalizeStates(states.requirement)),
+      task: uniqueStates(normalizeStates(states.task)),
+      bug: uniqueStates(normalizeStates(states.bug)),
+    },
+  }
+}
+
 /**
  * Format a work item as quoted external context for DSH Agent sessions.
  * Follows the design doc rule: clearly mark Gitee content as quoted external reference.
@@ -274,7 +339,7 @@ export function buildWorkItemPrompt(params: {
   readonly item: WorkItemSummary
 }): string {
   const { enterpriseName, programName, localRootPath, repositories, item } = params
-  const repoPaths = repositories.map(repo => repo.path).filter(Boolean)
+  const repoPaths = repositories.map(repo => repo.fullName ?? repo.path).filter(Boolean)
   const body = item.description.trim()
   const quotedBody = body.length > 0
     ? body.split(/\r?\n/).map(line => `> ${line}`).join('\n')
@@ -285,6 +350,7 @@ export function buildWorkItemPrompt(params: {
     `- 企业 / 项目：${enterpriseName} / ${programName}`,
     `- 本地根目录：${localRootPath}`,
     ...(repoPaths.length > 0 ? [`- 项目关联仓库：${repoPaths.join('、')}`] : []),
+    ...(repoPaths.length > 0 ? ['- 开始代码工作前先调用 ensure_work_item_repositories，确认仓库已克隆到本地工作区的 repo/ 目录。'] : []),
     `- 工作项标识：${item.ident}`,
     `- 工作项类型：${item.typeLabel}`,
     `- 工作项状态：${item.stateName}`,

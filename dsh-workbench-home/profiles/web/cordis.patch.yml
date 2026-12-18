@@ -1,12 +1,8 @@
 # Isolated Gitee Enterprise workbench profile patch (full Web UI replacement)
-- insert:
-    - id: gitee-ent-workbench-host
-      name: gitee-ent-workbench-host
-      config:
-        oauthClientId: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_ID || ''
-        oauthClientSecret: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_SECRET || ''
-    - id: gitee-ent-workbench-web
-      name: gitee-ent-workbench-web
+- id: gitee-ent-workbench
+  config:
+    oauthClientId: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_ID || ''
+    oauthClientSecret: !!js process.env.GITEE_ENT_WORKBENCH_OAUTH_CLIENT_SECRET || ''
 
 - id: ui-brand-official
   disabled: true

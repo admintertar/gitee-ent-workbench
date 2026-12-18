@@ -137,7 +137,6 @@ export function GiteeAccountLauncher({
           icon: <IconBranchOutlineRegular size={14} />,
           disabled: snap.busyAction !== null,
           submenu: projectChoices,
-          onSubmenuOpen: () => { void store.loadMenuChoices('programs') },
         },
         {
           id: 'switch-enterprise',
@@ -145,7 +144,6 @@ export function GiteeAccountLauncher({
           icon: <IconWorkspaceTreeOutlineRegular size={14} />,
           disabled: snap.busyAction !== null,
           submenu: enterpriseChoices,
-          onSubmenuOpen: () => { void store.loadMenuChoices('enterprises') },
         },
         {
           id: 'logout',
@@ -192,7 +190,12 @@ export function GiteeAccountLauncher({
             aria-label={t('accountMenuAria')}
             aria-haspopup="menu"
             aria-expanded={open}
-            onClick={() => { setOpen(prev => !prev) }}
+            onClick={() => {
+              if (!open && (snap.enterprises.length === 0 || snap.programs.length === 0)) {
+                void store.loadMenuChoices('all')
+              }
+              setOpen(prev => !prev)
+            }}
           >
             <span className={css.avatar}>
               {showAvatarImage ? (

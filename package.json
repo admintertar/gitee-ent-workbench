@@ -1,0 +1,137 @@
+{
+  "name": "gitee-ent-workbench",
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "description": "Gitee Enterprise workbench for DSH Web and Desktop",
+  "type": "module",
+  "main": "./host/lib/types/index.js",
+  "exports": {
+    ".": {
+      "default": "./host/lib/types/index.js"
+    },
+    "./client": {
+      "default": "./web/lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bundle/cordis.patch.yml",
+    "host/lib/types/**",
+    "host/README.md",
+    "host/package.json",
+    "web/lib/client.js",
+    "web/lib/client.js.map",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "typecheck": "node ../dsh/node_modules/typescript/bin/tsc -p host/tsconfig.json --noEmit && node ../dsh/node_modules/typescript/bin/tsc -b web/tsconfig.json",
+    "test": "node ../dsh/node_modules/vitest/vitest.mjs run --config host/vitest.config.ts && node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts",
+    "prepare": "node scripts/prepare.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./bundle/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-ui-settings-account"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-host-webserver": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-mcp-manager": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-workspace": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-projection": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-connection": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-layout": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-workspace": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session-status": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-context-menu": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-remote-access": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-session-controller": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-workspace-controller": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-session": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-deepseek-account": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings-account": ">=0.3.0-rc.3",
+    "react": "^19.3.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-credentials": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-mcp-manager": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-workspace": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-projection": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-storage-domain": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-connection": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.3",
+    "@deepseek-ai/schemastery": "^3.20.1",
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-client-locale": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-layout": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-conversation": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-renderer": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-sidebar": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-slots": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-workspace": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session-status": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-context-menu": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-remotes": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-remote-access": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-session-controller": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-workspace-controller": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-deepseek-account": "^0.3.0-rc.3",
+    "react": "^19.3.1",
+    "clsx": "^2.1.1",
+    "lightningcss": "1.33.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "tsdown": "0.22.2",
+    "unified": "^11.0.5"
+  }
+}

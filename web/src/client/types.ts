@@ -14,6 +14,9 @@ export interface WorkbenchStatus {
   readonly mcpTokenConfigured: boolean
   readonly oauthClientId?: string | null | undefined
   readonly oauthSecretConfigured?: boolean | undefined
+  readonly desktop?: boolean | undefined
+  readonly oauthRedirectUri?: string | undefined
+  readonly oauthResult?: 'success' | 'failed' | null | undefined
 }
 
 export interface EnterpriseSummary {
@@ -52,13 +55,49 @@ export interface WorkItemSummary {
   readonly category: WorkItemCategory
   readonly typeLabel: string
   readonly stateName: string
+  readonly stateId?: number | string | undefined
   readonly priorityLabel?: string | undefined
+  readonly labels: readonly string[]
+  readonly createdAt?: string | undefined
+  readonly planStartedAt?: string | undefined
+  readonly deadline?: string | undefined
+  readonly assigneeId?: number | string | undefined
   readonly assigneeName?: string | undefined
   readonly authorName?: string | undefined
   readonly updatedAt?: string | undefined
   readonly htmlUrl?: string | undefined
   readonly raw: Record<string, unknown>
 }
+
+/** Work-item fields retained on a session binding for immediate sidebar rendering. */
+export type WorkItemSessionSummary = Pick<WorkItemSummary, 'ident' | 'title' | 'category' | 'typeLabel' | 'stateName' | 'assigneeName'>
+
+export interface WorkItemFilterOption {
+  readonly id: string
+  readonly name: string
+}
+
+export interface WorkItemFilterData {
+  readonly assignees: readonly WorkItemFilterOption[]
+  readonly statesByCategory: Readonly<Record<'requirement' | 'task' | 'bug', readonly WorkItemFilterOption[]>>
+}
+
+export interface WorkItemDetailSnapshot {
+  readonly workItemId: number | string
+  readonly detail: Record<string, unknown>
+  readonly children: unknown
+  readonly childrenCount: number
+  readonly relatedIssues: unknown
+  readonly pullRequests: unknown
+  readonly attachments: unknown
+  readonly notes: unknown
+  readonly operationLogs: unknown
+  readonly loadedSections: readonly WorkItemDetailSection[]
+  readonly loadingSections: readonly WorkItemDetailSection[]
+  readonly sectionErrors: Readonly<Partial<Record<WorkItemDetailSection, WorkbenchFailure>>>
+}
+
+export type WorkItemDetailSection = 'related' | 'reviews' | 'attachments' | 'notes' | 'logs'
 
 export interface ProjectDataSnapshot {
   readonly program: ProgramSummary

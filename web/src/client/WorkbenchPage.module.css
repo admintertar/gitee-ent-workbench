@@ -1,9 +1,18 @@
 .page {
+  --page-top-inset: 36px;
   min-width: 0;
   min-height: 100%;
-  padding: 36px 40px;
+  padding: 0 40px var(--page-top-inset);
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);
+}
+
+.header {
+  padding-top: var(--page-top-inset);
+}
+
+:global([data-platform='darwin']) .header {
+  padding-top: calc(var(--page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 .header > span {
@@ -41,8 +50,7 @@
   gap: 12px;
 }
 
-.card,
-.context {
+.card {
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -57,8 +65,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.cardTitle h2,
-.context h2 {
+.cardTitle h2 {
   margin: 0;
   font-size: 13px;
   line-height: 20px;
@@ -87,24 +94,9 @@
   white-space: nowrap;
 }
 
-.context {
-  margin-top: 16px;
-}
-
-.context pre {
-  max-height: 360px;
-  overflow: auto;
-  margin: 12px 0 0;
-  color: var(--dsw-alias-label-secondary);
-  font-family: var(--ds-font-family-code);
-  font-size: 12px;
-  line-height: 19px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 720px) {
   .page {
-    padding: 24px 18px;
+    --page-top-inset: 24px;
+    padding-inline: 18px;
   }
 }

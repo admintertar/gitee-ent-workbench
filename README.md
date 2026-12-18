@@ -1,33 +1,50 @@
 # Gitee Enterprise 项目工作台
 
-本地单人工作台插件，按 Host 和 Web 两个部分开发。
+**gitee-ent-workbench** 是面向 DSH Web 和 Desktop 的单一组合包。启用这个包即可同时加载 Host 服务和 Web Client。
 
-- [`host/`](host/README.md) 提供可恢复的 OAuth 会话、Gitee 页面数据 API、MCP 企业令牌配置和 `gitee-ent-workbench` MCP Server 注册。
-- [`web/`](web/README.md) 提供企业/项目流程、DSH Workspace 绑定、三栏工作台和会话联动，并调用 Host API。
-- [`docs/web-flow-and-host-api.md`](docs/web-flow-and-host-api.md) 记录产品流程和 Host API 契约。
-- [`docs/mcp-issue-tools.md`](docs/mcp-issue-tools.md) 梳理企业 MCP 的工作项、类型、状态和用户/成员查询工具。
-- [`docs/web-host-mcp-api.md`](docs/web-host-mcp-api.md) 说明 Web 如何通过 Host API 查询 Gitee 工作项、类型、状态、当前用户和企业成员。
-- [`docs/sidebar-slot-design.md`](docs/sidebar-slot-design.md) 记录 Gitee 工作台如何组合 DSH 原生左侧栏插槽。
-- [`docs/sidebar-slot-implementation-plan.md`](docs/sidebar-slot-implementation-plan.md) 记录左侧栏插槽改造步骤和验证方式。
-- [`docs/pre-workbench-onboarding-design.md`](docs/pre-workbench-onboarding-design.md) 说明四步配置如何作为项目工作台之前的前置引导流程呈现。
-- [`cordis.patch.yml`](cordis.patch.yml) 是本地 DSH Web Profile 的组合配置示例。
+- host/ 提供可恢复 OAuth 会话、Gitee 数据 API、本地凭证和企业 MCP Server 注册。
+- web/ 提供企业与项目流程、DSH Workspace 绑定、三栏工作台和会话联动。
+- bundle/cordis.patch.yml 是组合包应用的 DSH 配置层。
+- docs/ 记录产品流程、Host API、MCP 工具和 UI 设计。
 
-该仓库依赖 DSH `0.2.3-alpha.4` 的插件接口。Web 插件保留 DSH 原生左侧栏和设置面板。尚未完成企业配置时，项目概览主面板集中呈现四步引导。项目成功加载后，通过 sidebar 插槽显示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置面板中的 Gitee 分区用于账号和企业令牌设置，配置会禁用 DeepSeek 账号登录，但保留其他原生设置分区及 API Key 模型配置。构建和测试命令目前从工作区根目录运行，具体方式见 Host 与 Web README。
+相关设计与接口文档包括 [工作台流程与 Host API](docs/web-flow-and-host-api.md)、[MCP 工作项工具](docs/mcp-issue-tools.md)、[Web Host MCP API](docs/web-host-mcp-api.md)、[侧栏插槽设计](docs/sidebar-slot-design.md)、[插槽实现计划](docs/sidebar-slot-implementation-plan.md) 和 [工作台前置引导设计](docs/pre-workbench-onboarding-design.md)。
 
-## 本机启动
+从工作项会话调用 DSH Agent 时，Host 会读取该工作项关联的仓库，并先检查当前 DSH Workspace 下的 `repo/<仓库短名>`。缺少的仓库会在工作项上下文注入前以 Gitee SSH 地址克隆，Agent 也可调用 `ensure_work_item_repositories` 获取或重试仓库准备。工具保留目录冲突并返回状态，不覆盖已有文件。私有仓库访问使用用户在 Gitee 配置的 SSH 公钥和本机 SSH agent/config，不使用 Gitee OAuth 或企业 MCP API Token。
 
-先构建 Host 和 Web 插件，再通过隔离的 DSH Web profile 加载本目录的 Cordis overlay。隔离 profile 的配置副本位于 [`dsh-workbench-home/profiles/web/`](dsh-workbench-home/profiles/web/)。运行所需的 DSH Home 位于 `/tmp/dsh-workbench-home`，其中配置了 `gitee-ent-workbench-host` 与 `gitee-ent-workbench-web` 的本地链接和运行凭据。启动时需将 `DSH_HOME` 指向该目录，否则 DSH 会使用默认的 `~/.dsh` profile，无法加载 Gitee 插件。仓库内副本只保留配置，不含凭据、会话、存储、日志和 `node_modules`。需要 Node.js 24：
+仓库关联路径来自项目仓库 `path_with_namespace`。只有提供完整 namespace 路径的仓库才会写入工作项会话仓库清单，以避免根据短仓库名克隆错误项目。
 
-```sh
-PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node gitee-ent-workbench/web/scripts/build.mjs
-PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" node dsh/node_modules/typescript/bin/tsc -p gitee-ent-workbench/host/tsconfig.json
+该仓库兼容 DSH 0.3.0-rc.3 及以上版本的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
+
+## 统一 OAuth 回调
+
+Web 和 Desktop 使用同一组由 Host 管理的 OAuth Client ID 与 Secret，保存在 DSH 本地凭证服务中，不写入浏览器 localStorage。两个 Host 使用相同的 DSH Home 时会共享这组凭据。旧版本的通用和 Desktop 专用插件配置会在 Host 启动时导入，授权页面首次提交的值也会由 Host 保存。两端使用同一个本机回调地址 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 在开始本机授权时按需监听该端口，Web 授权完成后返回 Web 工作台，Desktop 授权完成后通过 `dsh://open` 返回桌面端。两端若同时运行并同时发起本机 OAuth，会争用该端口，需先完成一端授权。可通过 `desktopOAuthCallbackPort` 调整回调端口；Web 和 Desktop profile 必须使用相同值。
+
+组合包只有一个安装项。DSH Desktop 初始化后，可在仓库目录运行 `dsh plugin --profile desktop add .` 进行本地安装；从 Git 分支安装时把 `.` 换成对应的 Git URL。
+
+## 构建与验证
+
+开发时的类型检查需要同级 DSH checkout 和 Node.js 24.22.3。环境需提供 tsdown 和 lightningcss。运行：
+
+~~~sh
+node scripts/build.mjs
+node ../dsh/node_modules/vitest/vitest.mjs run --config host/vitest.config.ts
+node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts
+npm pack --dry-run
+~~~
+
+根目录 package.json 是唯一安装入口。它导出 Host 和 Client 两个 DSH 入口，构建文件分别位于 host/lib/ 与 web/lib/。
+
+## 本机 Web profile
+
+隔离 profile 的 manifest 链接并启用 `gitee-ent-workbench` 组合包，本机 DSH Home 为 `/tmp/dsh-workbench-home`。启动命令如下。
+
+~~~sh
+node scripts/build.mjs
 (
-  cd dsh &&
-  DSH_HOME=/tmp/dsh-workbench-home \
-  PATH="/tmp/dsh-node-dist/node-v24.22.3-darwin-arm64/bin:$PATH" \
-    node --import tsx/esm apps/cli/src/bin.ts --profile web \
+  cd ../dsh &&
+  DSH_HOME=/tmp/dsh-workbench-home node --import tsx/esm apps/cli/src/bin.ts --profile web \
     --patch "$PWD/../gitee-ent-workbench/cordis.patch.yml" --no-open
 )
-```
+~~~
 
-启动后打开终端输出的 `http://127.0.0.1:8787/?token=...` 地址。OAuth 应用登记的回调地址需与工作台生成值完全一致：`http://127.0.0.1:8787/gitee-ent-workbench/oauth/callback`。本机 OAuth 验证 Demo 使用独立路径 `/oauth/callback`，不能直接作为工作台回调地址。
+本机 Web 与 Desktop 共用上述回调地址。根目录 `cordis.patch.yml` 提供本地 Web profile 覆盖，组合包配置位于 `bundle/cordis.patch.yml`。

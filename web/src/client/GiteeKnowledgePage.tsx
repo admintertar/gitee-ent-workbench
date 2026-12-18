@@ -8,6 +8,7 @@ export type GiteeKnowledgePageProps = PropsRuntime<'main'> & PropsLocale<typeof 
 export function GiteeKnowledgePage({ t }: GiteeKnowledgePageProps) {
   return (
     <main className={css.page}>
+      <header className={css.header} data-window-drag aria-hidden="true" />
       <section className={css.card}>
         <h1>{t('panelKnowledge')}</h1>
         <p>{t('knowledgePlaceholder')}</p>

@@ -47,7 +47,7 @@
 
 1. 使用 `settings.launcher` 渲染现有 Gitee 账号菜单，并从 DSH 传入的 `openSettings('gitee-account')` 导航至 Gitee 设置页。
 2. 使用 `settings.section` 和同 ID 的 `settings.section.icon` 注册 Gitee 账号与 MCP 企业令牌页。
-3. 通过 DSH 原生设置外壳隐藏原生账号登录、账号通知与账号专属模型，保留其余设置页及 DeepSeek API Key 模型配置。
+3. 保持 DSH 原生账号插件、账号通知与账号专属模型启用；账号菜单由 Gitee launcher 占据时，DeepSeek账号与余额分区仍可直接打开并发起 Platform 登录。
 4. 将右侧栏 MCP 配置入口接入同一 Gitee 设置分区；移除自建设置模态框与令牌覆盖层。
 5. 验证在不同插件加载顺序下 Gitee 设置入口等待 DSH 原生插槽声明后注册，并确认其他设置分区仍由 DSH 原生工厂页面渲染。
 

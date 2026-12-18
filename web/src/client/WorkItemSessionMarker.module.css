@@ -1,0 +1,11 @@
+.marker { max-width: 78px; overflow: hidden; font-size: 10px; text-overflow: ellipsis; }
+
+:global([data-row-key^='session:']:has([data-gitee-work-item-session])) {
+  background-color: var(--dsw-specific-sidebar-nav-item-active-accent);
+}
+
+/* The macOS sidebar is translucent outside window fullscreen, where the opaque
+   accent reads brighter than the column around it. Let the vibrancy through. */
+:global(html[data-platform='darwin']:not([data-fullscreen]) [data-row-key^='session:']:has([data-gitee-work-item-session])) {
+  background-color: color-mix(in srgb, var(--dsw-specific-sidebar-nav-item-active-accent) 50%, transparent);
+}

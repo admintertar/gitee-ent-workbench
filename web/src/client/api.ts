@@ -92,7 +92,9 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 export interface WorkbenchApiClient {
   getStatus(): Promise<WorkbenchStatus>
-  startOAuth(input: { clientId: string; clientSecret: string }): Promise<{ authorizationUrl: string; redirectUri: string }>
+  getSshKey(): Promise<{ supported?: boolean; configured: boolean; publicKey: string | null }>
+  generateSshKey(): Promise<{ configured: true; publicKey: string }>
+  startOAuth(input: { clientId: string; clientSecret: string }): Promise<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>
   logout(): Promise<void>
   listEnterprises(page?: number, perPage?: number): Promise<EnterpriseSummary[]>
   saveMcpToken(token: string): Promise<{ configured: boolean }>
@@ -103,17 +105,35 @@ export interface WorkbenchApiClient {
   listIssues(
     enterpriseId: number,
     programId: number,
-    options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other' },
+    options?: { page?: number; perPage?: number; search?: string; category?: 'requirement' | 'task' | 'bug' | 'other'; assigneeId?: string; stateIds?: string },
   ): Promise<IssuePageSnapshot>
+  getWorkItemDetail(enterpriseId: number, workItemId: number | string): Promise<{
+    detail: unknown
+    children: unknown
+    childrenCount: number
+  }>
+  getWorkItemDetailSection(enterpriseId: number, workItemId: number | string, section: 'related' | 'reviews' | 'attachments' | 'notes' | 'logs'): Promise<unknown>
   getOrCreateWorkItemSession(input: {
     enterpriseId: number
     programId: number
     workItemId: number | string
+    sessionId: string
     workspaceId: string
     context: string
+    summary?: import('./types.ts').WorkItemSessionSummary
+    repositoryPaths?: readonly string[]
+    activate?: boolean
+    draftId?: string
   }): Promise<{ sessionId: string; existing: boolean }>
+  discardWorkItemSessionDraft(input: {
+    enterpriseId: number
+    programId: number
+    workItemId: number | string
+    sessionId: string
+    draftId: string
+  }): Promise<{ ok: true }>
   listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
-    bindings: Array<{ workItemId: number | string; sessionId: string }>
+    bindings: Array<{ workItemId: number | string; sessionId: string; summary?: import('./types.ts').WorkItemSessionSummary; repositoryPaths?: string[] }>
   }>
   listEnterpriseIssues(enterpriseId: number, options?: EnterpriseIssueQuery): Promise<{ issues: unknown; cached: boolean }>
   listIssueTypes(enterpriseId: number, options?: IssueTypeQuery): Promise<{ types: unknown; cached: boolean }>
@@ -181,7 +201,9 @@ function queryString(options: object = {}): string {
 export function createWorkbenchApi(): WorkbenchApiClient {
   return {
     getStatus: () => requestJson<WorkbenchStatus>('/status'),
-    startOAuth: input => requestJson<{ authorizationUrl: string; redirectUri: string }>('/oauth/start', {
+    getSshKey: () => requestJson('/ssh-key'),
+    generateSshKey: () => requestJson('/ssh-key', { method: 'POST', body: JSON.stringify({}) }),
+    startOAuth: input => requestJson<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>('/oauth/start', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -228,6 +250,8 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       const search = options.search?.trim()
       if (search) query.set('search', search)
       if (options.category) query.set('category', options.category)
+      if (options.assigneeId) query.set('assignee_id', options.assigneeId)
+      if (options.stateIds) query.set('issue_state_ids', options.stateIds)
       const data = await requestJson<{
         issues: unknown
         page: number
@@ -240,9 +264,23 @@ export function createWorkbenchApi(): WorkbenchApiClient {
       )
       return normalizeIssuePage(data)
     },
+    getWorkItemDetail: (enterpriseId, workItemId) => requestJson(
+      `/enterprises/${enterpriseId}/issues/${encodeURIComponent(String(workItemId))}/detail`,
+    ),
+    getWorkItemDetailSection: async (enterpriseId, workItemId, section) => {
+      const result = await requestJson<{ section: string; data: unknown }>(
+        `/enterprises/${enterpriseId}/issues/${encodeURIComponent(String(workItemId))}/detail/${section}`,
+      )
+      return result.data
+    },
     getOrCreateWorkItemSession: input => requestJson('/work-item-session', {
       method: 'POST',
       body: JSON.stringify(input),
+    }),
+    discardWorkItemSessionDraft: input => requestJson('/work-item-session', {
+      method: 'DELETE',
+      body: JSON.stringify(input),
+      keepalive: true,
     }),
     listWorkItemSessions: (enterpriseId, programId) => requestJson(
       `/enterprises/${enterpriseId}/work-item-sessions?${queryString({ program_id: programId })}`,
