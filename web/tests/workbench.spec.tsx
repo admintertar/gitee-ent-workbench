@@ -7,12 +7,13 @@ import type { SessionListState, SessionReference, SessionSnapshot } from '@deeps
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountSnapshot } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
-import { createRepositoryCount, createWorkItemCount } from '../src/client/GiteeMainPanels.tsx'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
 import { GiteeDeepSeekAccountSection } from '../src/client/GiteeDeepSeekAccountSection.tsx'
+import { formatBalance } from '../src/client/formatDeepSeekBalance.ts'
+import { createRepositoryCount, createWorkItemCount } from '../src/client/GiteeMainPanels.tsx'
 import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
 import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
@@ -114,7 +115,7 @@ function HarnessFrame({
   readonly showAccountLauncher: boolean | undefined
   readonly openNativeSettings: ((sectionId?: string) => void) | undefined
   readonly openDeepSeekSignIn: (() => void) | undefined
-  readonly deepSeekAccount: { readonly view: unknown; readonly failed: boolean } | undefined
+  readonly deepSeekAccount: { readonly view: unknown; readonly details?: AccountSnapshot['details']; readonly failed: boolean; readonly revision?: number } | undefined
   readonly deepSeekAccountOperations: {
     readonly hasRunningTasks: () => Promise<boolean>
     readonly signOut: () => Promise<void>
@@ -124,8 +125,13 @@ function HarnessFrame({
   const [accountPageId, setAccountPageId] = useState<string>()
   const openSettings = (sectionId?: string): void => {
     openNativeSettings?.(sectionId)
-    if (sectionId === 'account') setAccountPageId('account')
-    else setSettingsSectionId(sectionId ?? 'general')
+    if (sectionId === 'account') {
+      setSettingsSectionId(undefined)
+      setAccountPageId('account')
+    } else {
+      setAccountPageId(undefined)
+      setSettingsSectionId(sectionId ?? 'general')
+    }
   }
   const t = makeT(dict)
   const useWorkspaces = ((selector: (s: WorkspaceSnapshot) => unknown) => selector(workspaces)) as never
@@ -155,7 +161,7 @@ function HarnessFrame({
       {showAccountLauncher ? (
         <GiteeAccountSettingsLauncher
           wide={true}
-          settingsOpen={settingsSectionId !== undefined}
+          settingsOpen={settingsSectionId !== undefined || accountPageId !== undefined}
           settingsShortcut={{ keys: ['⌘', ','], aria: 'Meta+Comma' }}
           openSettings={openSettings}
           openOnboarding={() => {}}
@@ -173,9 +179,10 @@ function HarnessFrame({
       {accountPageId === 'account' ? (
         <div role="region" aria-label="DeepSeek 账号与余额页">
           <GiteeDeepSeekAccountSection t={t} useDeepSeekAccountPanel={selector => selector({
-            view: deepSeekAccount?.view as AccountView | undefined,
-            details: (deepSeekAccount as { details?: Partial<AccountDetails> } | undefined)?.details,
+            view: deepSeekAccount?.view as AccountSnapshot['view'],
+            details: deepSeekAccount?.details,
             failed: deepSeekAccount?.failed ?? false,
+            revision: deepSeekAccount?.revision ?? 0,
           }) as never}
             refreshDeepSeekAccount={async () => {}}
             openDeepSeekSignIn={openDeepSeekSignIn ?? (() => {})}
@@ -183,6 +190,7 @@ function HarnessFrame({
         </div>
       ) : null}
       {showAccountLauncher ? <button type="button" onClick={() => { store.openSettings('models') }}>打开原生模型设置</button> : null}
+      {showAccountLauncher ? <button type="button" onClick={() => { openSettings('account') }}>打开账号与余额</button> : null}
       <GiteeSidebar
         store={store}
         bridge={bridge}
@@ -220,7 +228,7 @@ function renderWorkbenchFrame(
     showAccountLauncher?: boolean
     openNativeSettings?: (sectionId?: string) => void
     openDeepSeekSignIn?: () => void
-    deepSeekAccount?: { readonly view: unknown; readonly failed: boolean }
+    deepSeekAccount?: { readonly view: unknown; readonly details?: AccountSnapshot['details']; readonly failed: boolean; readonly revision?: number }
     deepSeekAccountOperations?: {
       readonly hasRunningTasks: () => Promise<boolean>
       readonly signOut: () => Promise<void>
@@ -291,6 +299,16 @@ describe('gitee-ent-workbench', () => {
 
     rerender(<CountHarness wide={true} />)
     expect(document.body.textContent).toBe('13')
+  })
+
+  it('formats DeepSeek wallet values with the Platform precision rules', () => {
+    expect(formatBalance({ currency: 'CNY', balance: '0' })).toBe('¥0.00')
+    expect(formatBalance({ currency: 'CNY', balance: '-0.00' })).toBe('¥0.00')
+    expect(formatBalance({ currency: 'CNY', balance: '0.001' })).toBe('<¥0.01')
+    expect(formatBalance({ currency: 'USD', balance: '-0.001' })).toBe('-$0.01')
+    expect(formatBalance({ currency: 'CNY', balance: '1234.567' })).toBe('¥1,234.56')
+    expect(formatBalance({ currency: 'CNY', balance: '-1.225' })).toBe('-¥1.23')
+    expect(formatBalance({ currency: 'CNY', balance: '1e+3' })).toBe('¥1,000.00')
   })
 
   it('reveals detail scrollbars after pointer or scroll activity and lets description scrolling hand off', () => {
@@ -408,6 +426,22 @@ describe('gitee-ent-workbench', () => {
     await createWorkbenchApi().listIssues(11, 22, { page: 1, search: 'REQ-44' })
 
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?page=1&per_page=20&search=REQ-44')
+  })
+
+  it('reads and generates the local Gitee SSH public key through the Host API', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(makeJsonResponse({ configured: false, publicKey: null }))
+      .mockResolvedValueOnce(makeJsonResponse({ configured: true, publicKey: 'ssh-ed25519 AAAA fixture' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const api = createWorkbenchApi()
+    await expect(api.getSshKey()).resolves.toEqual({ configured: false, publicKey: null })
+    await expect(api.generateSshKey()).resolves.toEqual({ configured: true, publicKey: 'ssh-ed25519 AAAA fixture' })
+
+    expect(fetchMock.mock.calls.map(call => [String(call[0]), call[1]?.method])).toEqual([
+      ['/gitee-ent-workbench/api/ssh-key', undefined],
+      ['/gitee-ent-workbench/api/ssh-key', 'POST'],
+    ])
   })
 
   it('loads work-item detail data through the Host route', async () => {
@@ -1225,6 +1259,7 @@ describe('gitee-ent-workbench', () => {
           cached: false,
         })
       }
+      if (url === '/gitee-ent-workbench/api/ssh-key') return makeJsonResponse({ configured: true, publicKey: 'ssh-ed25519 AAAA fixture' })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) {
         return makeJsonResponse({
@@ -1532,7 +1567,7 @@ describe('gitee-ent-workbench', () => {
     expect(loadPersistedState().bindings['11:22']?.localRootPath).toBe('/Users/dev/unified-platform')
   })
 
-  it('identifies a missing status route and offers a recovery retry', async () => {
+  it('offers recovery retry for a bodyless 404 and shows project-list failures', async () => {
     savePersistedState({
       recentProject: {
         enterpriseId: 11,
@@ -1554,44 +1589,26 @@ describe('gitee-ent-workbench', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({
+          connected: true,
+          user: { id: 7, login: 'alice', name: 'Alice' },
+          oauthExpiresAt: '2026-12-11T07:30:00.000Z',
+          mcpTokenConfigured: true,
+        })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22')) {
         return new Response(null, { status: 404 })
       }
-      throw new Error(`Unexpected fetch: ${url}`)
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    const api = createWorkbenchApi()
-    const bridge = makeBridge({ api: { ...api, getStatus: () => api.getStatus() } })
-    renderWorkbenchFrame(bridge, { dict: en })
-    await screen.findByText('The Desktop workbench service is not registered. Restart DSH Desktop, then retry recovery.')
-    expect(screen.queryByRole('button', { name: 'Choose Another Project' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Retry Recovery' })).toBeTruthy()
-  })
-
-  it('shows errors when choosing another project also fails', async () => {
-    savePersistedState({
-      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
-      bindings: {
-        '11:22': {
-          enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform',
-          workspaceId: 'ws-1', updatedAt: '2026-12-11T05:00:00.000Z',
-        },
-      },
-    })
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url === '/gitee-ent-workbench/api/status') {
-        return makeJsonResponse({ connected: true, user: { id: 7, login: 'alice', name: 'Alice' }, oauthExpiresAt: null, mcpTokenConfigured: true })
-      }
-      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22')) return new Response(null, { status: 404 })
       if (url === '/gitee-ent-workbench/api/enterprises?page=1&per_page=50') {
         return makeJsonResponse({ error: { code: 'enterprise-list-failed', message: 'Enterprise list is still unavailable.' } }, 502)
       }
       throw new Error(`Unexpected fetch: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
+
     renderWorkbenchFrame(makeBridge(), { dict: en })
     await screen.findByText('工作台接口返回错误（HTTP 404）。')
+    expect(screen.getByRole('button', { name: 'Retry Recovery' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Choose Another Project' }))
     await screen.findByText('Enterprise list is still unavailable.')
@@ -1720,6 +1737,8 @@ describe('gitee-ent-workbench', () => {
         'src/client/WorkItemSessionMarker.module.css',
         'src/client/GiteeAccountLauncher.module.css',
         'src/client/GiteeAccountSettingsSection.module.css',
+        'src/client/GiteeDeepSeekAccountSection.module.css',
+        'src/client/GiteeDeepSeekPlatformPage.module.css',
       ]),
     )
 
@@ -1733,7 +1752,7 @@ describe('gitee-ent-workbench', () => {
     expect(mod.PANEL_ID).toBe('gitee-workbench')
     expect(mod.inject).toEqual([
       'slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus',
-      'remote', 'remote.account', 'accountUi',
+      'remote', 'remote.account', 'accountUi', 'remoteAccess',
     ])
 
     const injectedSlots: string[] = []
@@ -1778,6 +1797,7 @@ describe('gitee-ent-workbench', () => {
       if (url === '/gitee-ent-workbench/api/status') {
         return makeJsonResponse({ connected: true, user: { id: 7, login: 'alice', name: 'Alice' }, oauthExpiresAt: '2026-12-11T08:00:00.000Z', mcpTokenConfigured: false })
       }
+      if (url === '/gitee-ent-workbench/api/ssh-key') return makeJsonResponse({ configured: true, publicKey: 'ssh-ed25519 AAAA fixture' })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises?page=')) {
         return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp' }] })
       }
@@ -1819,7 +1839,14 @@ describe('gitee-ent-workbench', () => {
         getSnapshot: () => ({ view: { status: 'signed-out' }, failed: false }),
         clientMetadata: (locale: string) => ({ version: '0.3.0-test', locale, timezoneOffsetSeconds: 28_800 }),
       },
+      on: vi.fn(() => () => {}),
+      remoteAccess: { whenAccess: vi.fn((_action: string, callback: () => (() => void) | void) => {
+        const dispose = callback()
+        return () => { dispose?.() }
+      }) },
       remote: { account: {
+        getProfile: vi.fn(async () => ({ ok: true, value: null })),
+        getBalance: vi.fn(async () => ({ ok: true, value: null })),
         hasRunningAccountTasks: vi.fn(async () => ({ ok: true, value: false })),
         signOut: vi.fn(async () => ({ ok: true, value: { status: 'signed-out' } })),
       } },
@@ -1917,10 +1944,14 @@ describe('gitee-ent-workbench', () => {
     expect(registerSpecs.filter(spec => spec.name === 'settings.section').map(spec => ({
       id: spec.id,
       order: spec.order,
+      priority: spec.priority,
       label: typeof spec.label === 'function' ? spec.label() : spec.label,
-    }))).toEqual([{ id: 'gitee-account', order: -20, label: 'giteeAccountSettingsTitle' }])
+    }))).toEqual([
+      { id: 'account', order: -10, priority: -1, label: 'deepSeekAccountNav' },
+      { id: 'gitee-account', order: -20, priority: undefined, label: 'giteeAccountSettingsTitle' },
+    ])
     expect(registerSpecs.filter(spec => spec.name === 'settings.section.icon').map(spec => spec.id)).toEqual(['gitee-account'])
-    expect(registerSpecs.filter(spec => spec.name === 'shell.overlay')).toEqual([])
+    expect(registerSpecs.filter(spec => spec.name === 'shell.overlay').map(spec => spec.id)).toEqual(['gitee-deepseek-platform-page'])
 
     await workbenchStore!.chooseEnterprise({ id: 11, name: 'Acme Corp' })
     expect(workbenchStore!.getSnapshot().phase).toBe('mcp-token')
@@ -2106,6 +2137,7 @@ describe('gitee-ent-workbench', () => {
       const url = String(input)
       calls.push(url)
       if (url === '/gitee-ent-workbench/api/status') return makeJsonResponse({ connected: true, user: { id: 7, login: 'rose', name: '/:rose', avatarUrl: 'https://gitee.com/assets/rose.png' }, oauthExpiresAt: '2026-12-11T07:30:00.000Z', mcpTokenConfigured })
+      if (url === '/gitee-ent-workbench/api/ssh-key') return makeJsonResponse({ configured: true, publicKey: 'ssh-ed25519 AAAA fixture' })
       if (url === '/gitee-ent-workbench/api/enterprises/11/programs/22') return makeJsonResponse({ program: { id: 22, name: 'Unified Platform' }, repositories: [], overview: { issues_count: 1, features_count: 0, tasks_count: 1, bugs_count: 0 }, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/work-item-sessions?')) return makeJsonResponse({ bindings: [] })
       if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22/issues?')) return makeJsonResponse({ issues: [{ id: 501, ident: 'TASK-501', title: 'Menu action item', issue_type: { category: 'task' } }], page: 1, perPage: 20, hasMore: false, loadedAt: '2026-12-11T05:31:00.000Z', cached: false })
@@ -2135,10 +2167,9 @@ describe('gitee-ent-workbench', () => {
     expect(within(section).getByText('@rose')).toBeTruthy()
     expect(within(section).getByText('Gitee 用户 ID · 7')).toBeTruthy()
     expect(within(section).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN')).toBeTruthy()
-    expect(within(section).getByText('已登录 DeepSeek Platform')).toBeTruthy()
-    expect(within(section).getByRole('button', { name: '打开账号与余额' })).toBeTruthy()
-    expect(within(section).getByRole('button', { name: '退出 DeepSeek 登录' })).toBeTruthy()
-    const sshKeyLink = within(section).getByRole('link', { name: '前往 Gitee 配置 SSH 公钥' })
+    expect(within(section).queryByText(/DeepSeek/)).toBeNull()
+    expect(within(section).queryByRole('button', { name: /DeepSeek/ })).toBeNull()
+    const sshKeyLink = await within(section).findByRole('link', { name: zh.gitSshKeyLink })
     expect(sshKeyLink.getAttribute('href')).toBe('https://gitee.com/profile/sshkeys')
     expect(sshKeyLink.getAttribute('target')).toBe('_blank')
     expect(sshKeyLink.getAttribute('rel')).toBe('noopener noreferrer')
@@ -2165,7 +2196,14 @@ describe('gitee-ent-workbench', () => {
     expect(calls).toContain('/gitee-ent-workbench/api/oauth/logout')
   })
 
-  it('opens native DeepSeek account settings and confirms sign-out from the Gitee settings page', async () => {
+  it('renders the plugin-owned DeepSeek account page and confirms sign-out', async () => {
+    const platformProfile = { status: 'ready' as const, value: { id: 'user-7', name: 'Rose', contact: 'rose@example.com', avatarUrl: undefined } }
+    const platformBalance = { status: 'ready' as const, value: [{ currency: 'CNY' as const, balance: '123.45' }], bonusWallets: [] }
+    const accountView: AccountSnapshot['view'] = { status: 'credential-stored', attempt: null,
+      links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } }
+    const hasRunningTasks = vi.fn(async () => false)
+    const signOut = vi.fn(async () => {})
+    const openDeepSeekSignIn = vi.fn()
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/gitee-ent-workbench/api/status') {
@@ -2174,33 +2212,72 @@ describe('gitee-ent-workbench', () => {
       if (url.startsWith('/gitee-ent-workbench/api/enterprises?page=')) return makeJsonResponse({ enterprises: [] })
       return makeJsonResponse({ enterprises: [] })
     }))
-    const hasRunningTasks = vi.fn(async () => false)
-    const signOut = vi.fn(async () => {})
     const openNativeSettings = vi.fn()
     renderWorkbenchFrame(makeBridge(), {
       showAccountLauncher: true,
       openNativeSettings,
-      deepSeekAccount: { view: { status: 'credential-stored' }, failed: false },
+      openDeepSeekSignIn,
+      deepSeekAccount: { view: accountView, details: { profile: platformProfile, balance: platformBalance }, failed: false },
       deepSeekAccountOperations: { hasRunningTasks, signOut },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '账号与工作台菜单' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
-    const section = await screen.findByRole('region', { name: 'Gitee账号与设置' })
-    expect(within(section).getByText('已登录 DeepSeek Platform')).toBeTruthy()
-    fireEvent.click(within(section).getByRole('button', { name: '打开账号与余额' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开账号与余额' }))
     expect(openNativeSettings).toHaveBeenLastCalledWith('account')
-
-    fireEvent.click(within(section).getByRole('button', { name: '退出 DeepSeek 登录' }))
-    await screen.findByRole('dialog', { name: '退出 DeepSeek 登录？' })
+    const accountPage = await screen.findByRole('region', { name: 'DeepSeek 账号与余额页' })
+    expect(within(accountPage).getByText('Rose')).toBeTruthy()
+    expect(within(accountPage).getByText('¥123.45')).toBeTruthy()
+    expect(within(accountPage).getByRole('link', { name: '查询用量' }).getAttribute('href')).toBe(accountView.links.usageUrl)
+    expect(within(accountPage).getByRole('link', { name: '充值' }).getAttribute('href')).toBe(accountView.links.topUpUrl)
+    expect(within(accountPage).getByRole('link', { name: '查询用量' }).getAttribute('target')).toBe('_blank')
+    fireEvent.click(within(accountPage).getByRole('button', { name: '退出登录' }))
+    await screen.findByRole('dialog', { name: '退出登录' })
     expect(hasRunningTasks).toHaveBeenCalledOnce()
-    fireEvent.click(within(screen.getByRole('dialog', { name: '退出 DeepSeek 登录？' }))
-      .getAllByRole('button', { name: '取消' })[1]!)
+    fireEvent.click(within(screen.getByRole('dialog', { name: '退出登录' })).getAllByRole('button', { name: '取消' }).at(-1)!)
     expect(signOut).not.toHaveBeenCalled()
 
-    fireEvent.click(within(section).getByRole('button', { name: '退出 DeepSeek 登录' }))
-    await screen.findByRole('dialog', { name: '退出 DeepSeek 登录？' })
-    fireEvent.click(screen.getAllByRole('button', { name: '退出 DeepSeek 登录' }).at(-1)!)
+    fireEvent.click(within(accountPage).getByRole('button', { name: '退出登录' }))
+    await screen.findByRole('dialog', { name: '退出登录' })
+    fireEvent.click(within(screen.getByRole('dialog', { name: '退出登录' })).getAllByRole('button', { name: '退出登录' }).at(-1)!)
     await waitFor(() => { expect(signOut).toHaveBeenCalledOnce() })
+  })
+
+  it('starts the official DeepSeek sign-in flow from the plugin account page', async () => {
+    const openDeepSeekSignIn = vi.fn()
+    const accountView: AccountSnapshot['view'] = { status: 'signed-out', attempt: null,
+      links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } }
+    renderWorkbenchFrame(makeBridge(), {
+      showAccountLauncher: true,
+      openDeepSeekSignIn,
+      deepSeekAccount: { view: accountView, failed: false },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '打开账号与余额' }))
+    const accountPage = await screen.findByRole('region', { name: 'DeepSeek 账号与余额页' })
+    fireEvent.click(within(accountPage).getByRole('button', { name: '登录' }))
+    expect(openDeepSeekSignIn).toHaveBeenCalledOnce()
+  })
+
+  it('opens the DSH native Platform page from account usage and top-up links when available', async () => {
+    const accountView: AccountSnapshot['view'] = { status: 'credential-stored', attempt: null,
+      links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } }
+    const platformPage = vi.fn((_page: 'usage' | 'top-up', _onClose?: (reason: 'returned' | 'superseded') => void) => vi.fn())
+    const props = {
+      t: makeT(),
+      useDeepSeekAccountPanel: (selector: (value: { view: AccountSnapshot['view']; details: AccountSnapshot['details']; failed: boolean; revision: number }) => unknown) => selector({
+        view: accountView,
+        details: undefined,
+        failed: false,
+        revision: 0,
+      }),
+      refreshDeepSeekAccount: async () => {},
+      openDeepSeekSignIn: () => {},
+      openDeepSeekPlatformPage: platformPage,
+      deepSeekAccount: { hasRunningTasks: async () => false, signOut: async () => {} },
+    } as never
+    render(<GiteeDeepSeekAccountSection {...props} />)
+    fireEvent.click(screen.getByRole('link', { name: '查询用量' }))
+    expect(platformPage).toHaveBeenLastCalledWith('usage', expect.any(Function))
+    fireEvent.click(screen.getByRole('link', { name: '充值' }))
+    expect(platformPage).toHaveBeenLastCalledWith('top-up', expect.any(Function))
   })
 })

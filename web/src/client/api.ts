@@ -75,9 +75,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
     | null
 
   if (!response.ok) {
-    const code = typeof payload?.error?.code === 'string'
-      ? payload.error.code
-      : `http-${response.status}`
+    const code = typeof payload?.error?.code === 'string' ? payload.error.code : `http-${response.status}`
     const message = typeof payload?.error?.message === 'string'
       ? payload.error.message
       : `工作台接口返回错误（HTTP ${response.status}）。`
@@ -202,17 +200,7 @@ function queryString(options: object = {}): string {
 
 export function createWorkbenchApi(): WorkbenchApiClient {
   return {
-    getStatus: () => requestJson<WorkbenchStatus>('/status').catch(error => {
-      if (error instanceof WorkbenchApiError && error.status === 404 && error.code === 'http-404') {
-        throw new WorkbenchApiError({
-          status: error.status,
-          code: 'host-route-not-found',
-          message: error.message,
-          kind: error.kind,
-        })
-      }
-      throw error
-    }),
+    getStatus: () => requestJson<WorkbenchStatus>('/status'),
     getSshKey: () => requestJson('/ssh-key'),
     generateSshKey: () => requestJson('/ssh-key', { method: 'POST', body: JSON.stringify({}) }),
     startOAuth: input => requestJson<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>('/oauth/start', {

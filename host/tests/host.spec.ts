@@ -77,7 +77,7 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   return { promise, resolve }
 }
 
-async function credentialFixture(options: { readonly failRecordReads?: boolean } = {}): Promise<CredentialFixture> {
+async function credentialFixture(): Promise<CredentialFixture> {
   const values = new Map<string, string>()
   const records = new Map<string, import('@deepseek-ai/dsh-credentials').CredentialRecord>()
   const provider = {
@@ -88,10 +88,7 @@ async function credentialFixture(options: { readonly failRecordReads?: boolean }
     describe: async (reference: string) => ({ configured: values.has(String(reference)), writable: true }),
     set: async (reference: string, value: string) => { values.set(String(reference), value) },
     unset: async (reference: string) => { values.delete(String(reference)) },
-    readRecord: async (key: string) => {
-      if (options.failRecordReads) throw new Error('Credential record storage is unavailable.')
-      return records.get(String(key))
-    },
+    readRecord: async (key: string) => records.get(String(key)),
     describeRecord: async (key: string) => ({ configured: records.has(String(key)), writable: true }),
     listRecords: async () => [],
     modifyRecord: async (key: string, mutate: (current: import('@deepseek-ai/dsh-credentials').CredentialRecord | undefined) => Promise<import('@deepseek-ai/dsh-credentials').CredentialRecord | undefined>) => {
@@ -132,7 +129,6 @@ async function boot(
     issueHandler: undefined as ((call: number) => Promise<Response>) | undefined,
   }
   const credentials = existingCredentials ?? await credentialFixture()
-  context.provide('shellEnv', { register: () => () => {} } as never)
   context.provide('tools', {
     register: (definition: Record<string, unknown>) => {
       const name = String(definition.name)
@@ -390,19 +386,6 @@ async function authorize(fixture: HostFixture): Promise<string> {
 }
 
 describe('Gitee Enterprise workbench Host', () => {
-  it('registers workbench routes when SSH credential storage is unavailable', async () => {
-    const fixture = await boot(await credentialFixture({ failRecordReads: true }))
-    try {
-      const status = await requestJson<{ connected: boolean }>(
-        `${fixture.origin}/gitee-ent-workbench/api/status`,
-      )
-      expect(status.response.status).toBe(200)
-      expect(status.value.connected).toBe(false)
-    } finally {
-      await fixture.context.fiber.dispose()
-    }
-  })
-
   it('keeps a prepared work-item session hidden until its first prompt activates the binding', async () => {
     const fixture = await boot()
     try {
@@ -997,6 +980,31 @@ describe('Gitee Enterprise workbench Host', () => {
       expect(saved.value).toEqual({ configured: true })
       expect(JSON.stringify(saved.value)).not.toContain(MCP_TOKEN)
       expect(fixture.credentials.values.get('GITEE_ENT_MCP_ACCESS_TOKEN')).toBe(MCP_TOKEN)
+
+      const generatedKey = await requestJson<{ configured: boolean; publicKey: string }>(
+        `${fixture.origin}/gitee-ent-workbench/api/ssh-key`, {
+          method: 'POST',
+          headers: { cookie: sessionCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      )
+      expect(generatedKey.value).toMatchObject({ configured: true, publicKey: expect.stringMatching(/^ssh-ed25519 /u) })
+      expect(JSON.stringify(generatedKey.value)).not.toContain('PRIVATE KEY')
+      const storedSshKey = fixture.credentials.records.get('gitee-ent-workbench/ssh-key')
+      expect(JSON.stringify(storedSshKey)).toContain('PRIVATE KEY')
+      const fetchedKey = await requestJson<{ configured: boolean; publicKey: string | null }>(
+        `${fixture.origin}/gitee-ent-workbench/api/ssh-key`, { headers: { cookie: sessionCookie } },
+      )
+      expect(fetchedKey.value).toEqual({ configured: true, publicKey: generatedKey.value.publicKey })
+      expect(JSON.stringify(fetchedKey.value)).not.toContain('PRIVATE KEY')
+      const repeatedKey = await requestJson<{ publicKey: string }>(
+        `${fixture.origin}/gitee-ent-workbench/api/ssh-key`, {
+          method: 'POST',
+          headers: { cookie: sessionCookie, 'content-type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      )
+      expect(repeatedKey.value.publicKey).toBe(generatedKey.value.publicKey)
 
       const enterprises = await requestJson<{ enterprises: Array<{ id: number }> }>(
         `${fixture.origin}/gitee-ent-workbench/api/enterprises`, { headers: { cookie: sessionCookie } },

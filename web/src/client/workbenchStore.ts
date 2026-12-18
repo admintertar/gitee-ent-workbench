@@ -578,15 +578,17 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
   let menuChoiceRequest = 0
 
-  const loadMenuChoices = async (kind: 'enterprises' | 'programs'): Promise<void> => {
+  const loadMenuChoices = async (kind: 'enterprises' | 'programs' | 'all'): Promise<void> => {
     const request = ++menuChoiceRequest
     const enterprise = state.selectedEnterprise ?? state.activeProject?.enterprise
+    const loadEnterprises = kind === 'enterprises' || kind === 'all'
+    const loadPrograms = kind === 'programs' || kind === 'all'
     patchState({ menuChoicesLoading: true, menuChoicesError: false })
     const results = await Promise.allSettled([
-      kind === 'enterprises'
+      loadEnterprises
         ? bridge.api.listEnterprises()
         : Promise.resolve([] as readonly EnterpriseSummary[]),
-      kind === 'programs' && enterprise !== undefined
+      loadPrograms && enterprise !== undefined
         ? bridge.api.listPrograms(enterprise.id, { page: 1, perPage: 50 })
         : Promise.resolve([] as readonly ProgramSummary[]),
     ])
@@ -595,11 +597,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
     const [enterpriseResult, programResult] = results
     patchState({
-      ...(kind === 'enterprises' && enterpriseResult.status === 'fulfilled' ? { enterprises: enterpriseResult.value } : {}),
-      ...(kind === 'programs' && programResult.status === 'fulfilled' ? { programs: programResult.value } : {}),
+      ...(loadEnterprises && enterpriseResult.status === 'fulfilled' ? { enterprises: enterpriseResult.value } : {}),
+      ...(loadPrograms && programResult.status === 'fulfilled' ? { programs: programResult.value } : {}),
       menuChoicesLoading: false,
       menuChoicesError: results.some(result => result.status === 'rejected'),
-      menuChoiceEnterpriseId: kind === 'programs' ? enterprise?.id : undefined,
+      menuChoiceEnterpriseId: loadPrograms ? enterprise?.id : undefined,
     })
   }
 

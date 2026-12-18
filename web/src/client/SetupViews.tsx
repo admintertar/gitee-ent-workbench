@@ -152,7 +152,6 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
     const failure = snap.error ?? snap.recoveryError
     const recent = snap.persisted.recentProject
     const loadingChoices = snap.busyAction === 'enterprises' || snap.busyAction === 'programs'
-    const workbenchRouteUnavailable = failure?.status === 404 && failure.code === 'host-route-not-found'
     return (
       <section className={css.stage}>
         <div className={css.card}>
@@ -164,7 +163,7 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
             </div>
             <h1 className={css.title}>{t('recoveryErrorTitle')}</h1>
           </div>
-          {failure ? <FailureBanner message={workbenchRouteUnavailable ? t('recoveryHostUnavailable') : failure.message} /> : null}
+          {failure ? <FailureBanner message={failure.message} /> : null}
           {loadingChoices ? (
             <div className={css.loadingBlock} role="status">
               <StateDot state="ongoing" size={14} />
@@ -172,11 +171,9 @@ export function SetupViews({ store, t, renderFactorySlot }: SetupViewsProps) {
             </div>
           ) : null}
           <div className={cx(css.actions, css.actionsSpread)}>
-            {!workbenchRouteUnavailable ? (
-              <Button variant="ghost" size="sm" disabled={snap.busyAction !== null} onClick={() => { void store.goToEnterprises() }}>
-                {t('recoveryPickProject')}
-              </Button>
-            ) : null}
+            <Button variant="ghost" size="sm" disabled={snap.busyAction !== null} onClick={() => { void store.goToEnterprises() }}>
+              {t('recoveryPickProject')}
+            </Button>
             <div className={css.actions}>
               {failure?.kind === 'unauthorized' ? (
                 <Button variant="primary" size="sm" onClick={() => { void store.logout() }}>
