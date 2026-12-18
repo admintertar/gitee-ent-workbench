@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import type { NS } from './locales.ts'
+import type { WorkbenchSlotInjected } from '../../WorkbenchSlotInjected.ts'
+import type { NS } from '../../locales.ts'
 import css from './GiteeDeepSeekPlatformPage.module.css'
 
 type Props = PropsRuntime<'shell.overlay'> & PropsLocale<typeof NS> & InjectFace<WorkbenchSlotInjected>

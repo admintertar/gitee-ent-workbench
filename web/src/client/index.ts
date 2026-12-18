@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createWorkbenchApi } from './api.ts'
-import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
+import { GiteeKnowledgePage } from './features/knowledge/GiteeKnowledgePage.tsx'
 import {
   createPanelLabel,
   createRepositoryCount,
@@ -33,19 +33,19 @@ import {
   RequirementsPanelIcon,
   TASKS_PANEL_ID,
   TasksPanelIcon,
-} from './GiteeMainPanels.tsx'
-import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
-import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
-import { GiteeDeepSeekAccountSection } from './GiteeDeepSeekAccountSection.tsx'
-import { GiteeDeepSeekPlatformPage } from './GiteeDeepSeekPlatformPage.tsx'
+} from './features/sidebar/GiteeMainPanels.tsx'
+import { GiteeRepositoriesPage } from './features/repositories/GiteeRepositoriesPage.tsx'
+import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './features/account/GiteeAccountSettingsSection.tsx'
+import { GiteeDeepSeekAccountIcon, GiteeDeepSeekAccountSection } from './features/deepseek-account/GiteeDeepSeekAccountSection.tsx'
+import { GiteeDeepSeekPlatformPage } from './features/deepseek-account/GiteeDeepSeekPlatformPage.tsx'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from './GiteeWorkItemsPage.tsx'
-import { GiteeSidebar } from './GiteeSidebar.tsx'
-import { WorkItemSessionMarker } from './WorkItemSessionMarker.tsx'
-import { WORK_ITEM_SESSION_SCOPE_SLOTS, WorkItemSessionScope } from './WorkItemSessionScope.tsx'
-import { GiteeBrandMark, GiteeBrandName } from './GiteeSidebarSlots.tsx'
+import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from './features/work-items/GiteeWorkItemsPage.tsx'
+import { GiteeSidebar } from './features/sidebar/GiteeSidebar.tsx'
+import { WorkItemSessionMarker } from './features/work-items/WorkItemSessionMarker.tsx'
+import { WORK_ITEM_SESSION_SCOPE_SLOTS, WorkItemSessionScope } from './features/work-items/WorkItemSessionScope.tsx'
+import { GiteeBrandMark, GiteeBrandName } from './features/sidebar/GiteeSidebarSlots.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from './locales.ts'
-import { WorkbenchPage } from './WorkbenchPage.tsx'
+import { WorkbenchPage } from './features/overview/WorkbenchPage.tsx'
 import {
   createWorkbenchStore,
   type WorkbenchBridge,
@@ -53,7 +53,7 @@ import {
 
 export { PANEL_ID } from './workbenchStore.ts'
 export type { WorkbenchLocaleKey } from './locales.ts'
-export type { WorkbenchPageProps } from './WorkbenchPage.tsx'
+export type { WorkbenchPageProps } from './features/overview/WorkbenchPage.tsx'
 export type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 export type { WorkbenchBridge, WorkbenchStore } from './workbenchStore.ts'
 
@@ -234,7 +234,11 @@ export function apply(ctx: Context): void {
         inject: () => slotInjected,
       }, GiteeDeepSeekAccountSection)
     })
+    const releaseAccountIcon = ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+      name: 'settings.section.icon', id: 'account', priority: -1,
+    }, GiteeDeepSeekAccountIcon))
     return () => {
+      releaseAccountIcon()
       releaseAccountSection()
       releaseAccountChange()
       accountRequestRevision++

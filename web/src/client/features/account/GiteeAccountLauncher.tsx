@@ -11,8 +11,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsLauncherOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { NS } from './locales.ts'
-import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
+import type { NS } from '../../locales.ts'
+import { useWorkbenchSnapshot, type WorkbenchStore } from '../../workbenchStore.ts'
 import css from './GiteeAccountLauncher.module.css'
 
 export interface GiteeAccountLauncherProps {

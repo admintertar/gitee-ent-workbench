@@ -5,10 +5,10 @@ import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import type { NS } from './locales.ts'
-import { SetupViews } from './SetupViews.tsx'
-import { useWorkbenchSnapshot } from './workbenchStore.ts'
+import type { WorkbenchSlotInjected } from '../../WorkbenchSlotInjected.ts'
+import type { NS } from '../../locales.ts'
+import { SetupViews } from '../setup/SetupViews.tsx'
+import { useWorkbenchSnapshot } from '../../workbenchStore.ts'
 import css from './WorkbenchPage.module.css'
 
 export type WorkbenchPageProps =

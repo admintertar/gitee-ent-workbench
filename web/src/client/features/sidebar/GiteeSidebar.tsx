@@ -8,14 +8,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { cx } from './cx.ts'
-import type { NS } from './locales.ts'
-import type { WorkItemCategory, WorkItemSessionSummary, WorkItemSummary } from './types.ts'
+import { cx } from '../../cx.ts'
+import type { NS } from '../../locales.ts'
+import type { WorkItemCategory, WorkItemSessionSummary, WorkItemSummary } from '../../types.ts'
 import {
   useWorkbenchSnapshot,
   type WorkbenchBridge,
   type WorkbenchStore,
-} from './workbenchStore.ts'
+} from '../../workbenchStore.ts'
 import css from './GiteeSidebar.module.css'
 
 export interface WorkbenchSlotInjected {

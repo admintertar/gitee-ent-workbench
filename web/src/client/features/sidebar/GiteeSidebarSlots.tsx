@@ -1,10 +1,10 @@
 /** Small occupants for DSH's native brand, account, and footer slots. */
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useMemo } from 'react'
-import type { NS } from './locales.ts'
-import { GiteeIcon } from './GiteeIcon.tsx'
-import type { WorkbenchStore } from './workbenchStore.ts'
-import { useWorkbenchSnapshot } from './workbenchStore.ts'
+import type { NS } from '../../locales.ts'
+import { GiteeIcon } from '../../component/GiteeIcon.tsx'
+import type { WorkbenchStore } from '../../workbenchStore.ts'
+import { useWorkbenchSnapshot } from '../../workbenchStore.ts'
 
 export function GiteeBrandMark({ size }: PropsRuntime<'sidebar.brand.mark'>) {
   return <GiteeIcon size={size} />

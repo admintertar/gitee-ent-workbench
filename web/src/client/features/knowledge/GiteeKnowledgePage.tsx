@@ -1,6 +1,6 @@
 /** Main panel reserved for the Gitee enterprise knowledge base view. */
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { NS } from './locales.ts'
+import type { NS } from '../../locales.ts'
 import css from './GiteeKnowledgePage.module.css'
 
 export type GiteeKnowledgePageProps = PropsRuntime<'main'> & PropsLocale<typeof NS>

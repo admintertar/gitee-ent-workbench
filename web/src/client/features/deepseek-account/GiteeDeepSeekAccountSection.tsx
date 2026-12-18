@@ -2,12 +2,16 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Button, IconRightUpOutlineRegular, IconUserOutlineMedium, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import type { NS } from './locales.ts'
-import { formatBalance } from './formatDeepSeekBalance.ts'
+import type { WorkbenchSlotInjected } from '../../WorkbenchSlotInjected.ts'
+import type { NS } from '../../locales.ts'
+import { formatBalance } from '../../formatDeepSeekBalance.ts'
 import css from './GiteeDeepSeekAccountSection.module.css'
 
 type Props = PropsRuntime<'settings.section'> & PropsLocale<typeof NS> & InjectFace<WorkbenchSlotInjected>
+
+export function GiteeDeepSeekAccountIcon({ size }: PropsRuntime<'settings.section.icon'>) {
+  return <IconUserOutlineMedium size={size} className={css.accountNavIcon} />
+}
 
 export function GiteeDeepSeekAccountSection({ t, useDeepSeekAccountPanel, refreshDeepSeekAccount, openDeepSeekSignIn,
   openDeepSeekPlatformPage, deepSeekAccount }: Props) {
@@ -132,11 +136,11 @@ export function GiteeDeepSeekAccountSection({ t, useDeepSeekAccountPanel, refres
         <div className={css.links}>
           <PlatformLink href={view.links.usageUrl} label={t('deepSeekUsage')} className={css.linkButton}
             onClick={event => { openPlatformPage('usage', event) }} />
-          <Button variant="outline" className={css.signOutButton} disabled={checkingSignOut} onClick={() => { void requestSignOut() }}>
+          <PlatformLink href={view.links.topUpUrl} label={t('deepSeekTopUp')} className={css.linkButton}
+            onClick={event => { openPlatformPage('top-up', event) }} />
+          <Button variant="primary" className={css.signOutButton} disabled={checkingSignOut} onClick={() => { void requestSignOut() }}>
             {t('deepSeekSignOut')}
           </Button>
-          <PlatformLink href={view.links.topUpUrl} label={t('deepSeekTopUp')} className={[css.linkButton, css.primary].join(' ')}
-            onClick={event => { openPlatformPage('top-up', event) }} />
         </div>
       </div>
     </div>

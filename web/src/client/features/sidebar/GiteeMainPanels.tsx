@@ -9,12 +9,12 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReactNode } from 'react'
-import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
-import type { NS } from './locales.ts'
+import { useWorkbenchSnapshot, type WorkbenchStore } from '../../workbenchStore.ts'
+import type { NS } from '../../locales.ts'
 
 export {
   BUGS_PANEL_ID, KNOWLEDGE_PANEL_ID, OVERVIEW_PANEL_ID, REQUIREMENTS_PANEL_ID, REPOSITORIES_PANEL_ID, TASKS_PANEL_ID,
-} from './workbenchStore.ts'
+} from '../../workbenchStore.ts'
 
 export function OverviewPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>): ReactNode {
   return <IconInfoOutlineRegular size={size} />

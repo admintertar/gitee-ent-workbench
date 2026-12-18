@@ -2,9 +2,9 @@
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionRowScheduleOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { NS } from './locales.ts'
-import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import { useWorkbenchSnapshot } from './workbenchStore.ts'
+import type { NS } from '../../locales.ts'
+import type { WorkbenchSlotInjected } from '../../WorkbenchSlotInjected.ts'
+import { useWorkbenchSnapshot } from '../../workbenchStore.ts'
 import css from './WorkItemSessionMarker.module.css'
 
 type Props = PropsRuntime<'sidebar.session.row.trailing'>

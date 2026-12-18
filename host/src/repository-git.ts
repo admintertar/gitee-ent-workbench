@@ -1,3 +1,4 @@
+/** Normalize repository references and run Git operations with scoped SSH credentials. */
 import { execFile } from 'node:child_process'
 import { lstat, mkdir, mkdtemp, rename, rm, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'

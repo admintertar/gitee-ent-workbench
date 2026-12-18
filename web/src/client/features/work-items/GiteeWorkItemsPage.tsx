@@ -1,16 +1,21 @@
 /** Work-item list for one of the three category panels. */
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, Input, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ConversationViewsProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { NS } from './locales.ts'
-import type { WorkItemCategory, WorkItemDetailSection } from './types.ts'
-import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
-import { useWorkbenchSnapshot, type WorkbenchStore } from './workbenchStore.ts'
+import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { NS } from '../../locales.ts'
+import type { WorkItemCategory } from '../../types.ts'
+import type { WorkbenchSlotInjected } from '../../WorkbenchSlotInjected.ts'
+import { useWorkbenchSnapshot, type WorkbenchStore } from '../../workbenchStore.ts'
+import { countItems, DetailField, DetailRecords, detailString, detailStrings, formatDate, formatDateRange, relativeSessionTime } from './presentation.tsx'
+import { composerAdmissionGate, finalizeComposer } from './composer.ts'
+import { renderDetailSection } from './detail-section.tsx'
+import type { WorkItemDetailSection } from '../../types.ts'
 import { WORK_ITEM_SESSION_SCOPE_SLOTS } from './WorkItemSessionScope.tsx'
+import { useWorkItemDetailPanel } from './useWorkItemDetailPanel.ts'
 import { WorkItemDescription } from './WorkItemDescription.tsx'
-import { cx } from './cx.ts'
+import { cx } from '../../cx.ts'
 import css from './GiteeWorkItemsPage.module.css'
 
 interface WorkItemsInjected extends WorkbenchSlotInjected {
@@ -29,99 +34,6 @@ interface FilterOption {
 
 function EmptyConversationView(_props: ConversationViewsProps) {
   return null
-}
-
-/** A native send may still be waiting for the Host when the panel closes. */
-const COMPOSER_ADMISSION_TIMEOUT_MS = 10_000
-
-function finalizeComposer(
-  reference: SessionReference,
-  onSent: () => Promise<void>,
-  isBindingSucceeded: () => boolean,
-  subscribeRetry: (listener: () => void) => () => void,
-  draft: AbortController,
-): Promise<void> {
-  const { ctx, session } = reference.binding
-  const input = ctx.get('conversation')?.input.for(ctx).state
-  const isSubmitting = () => {
-    const phase = input?.getSnapshot().phase
-    return phase === 'sending' || phase === 'submitting' || phase === 'adjudicating'
-  }
-  return new Promise(resolve => {
-    let finished = false
-    let bindingAttempt: Promise<void> | undefined
-    let bindingFailed = false
-    let stopSession = () => {}
-    let stopInput = () => {}
-    let stopDraft = () => {}
-    let stopRetry = () => {}
-    const finish = () => {
-      if (finished) return
-      finished = true
-      stopSession()
-      stopInput()
-      stopDraft()
-      stopRetry()
-      reference.release()
-      resolve()
-    }
-    const settle = () => {
-      if (session.getSnapshot().promptAttempted) {
-        if (isBindingSucceeded()) {
-          if (!isSubmitting()) finish()
-          return
-        }
-        if (bindingFailed || bindingAttempt !== undefined) return
-        bindingAttempt = Promise.resolve().then(onSent).then(() => {
-          if (isBindingSucceeded()) {
-            if (!isSubmitting()) finish()
-          } else {
-            bindingFailed = true
-          }
-        }, () => {
-          bindingFailed = true
-        }).finally(() => { bindingAttempt = undefined })
-      } else if (!isSubmitting()) {
-        draft.abort()
-        finish()
-      }
-    }
-    stopSession = session.subscribe(settle)
-    if (input !== undefined) stopInput = input.subscribe(settle)
-    stopRetry = subscribeRetry(() => {
-      bindingFailed = false
-      bindingAttempt = undefined
-      settle()
-    })
-    const onDraftAbort = () => {
-      if (session.getSnapshot().promptAttempted) {
-        settle()
-        return
-      }
-      if (!isSubmitting()) finish()
-    }
-    draft.signal.addEventListener('abort', onDraftAbort, { once: true })
-    stopDraft = () => draft.signal.removeEventListener('abort', onDraftAbort)
-    settle()
-  })
-}
-
-function composerAdmissionGate(finalizer: Promise<void>, onLateSettle: () => void): Promise<boolean> {
-  return new Promise(resolve => {
-    let timedOut = false
-    const timeout = window.setTimeout(() => {
-      timedOut = true
-      resolve(false)
-    }, COMPOSER_ADMISSION_TIMEOUT_MS)
-    void finalizer.then(() => {
-      window.clearTimeout(timeout)
-      if (timedOut) {
-        onLateSettle()
-        return
-      }
-      resolve(true)
-    })
-  })
 }
 
 function WorkItemFilter({ label, allLabel, value, options, onChange }: {
@@ -148,55 +60,11 @@ function WorkItemFilter({ label, allLabel, value, options, onChange }: {
   </div>
 }
 
-function renderDetailSection(
-  section: WorkItemDetailSection,
-  value: unknown,
-  emptyLabel: string,
-  snapshot: ReturnType<WorkbenchStore['getSnapshot']>,
-  onRetry: () => void,
-  t: WorkItemsPageProps['t'],
-) {
-  const detail = snapshot.workItemDetail
-  const error = detail?.sectionErrors[section]
-  if (detail?.loadingSections.includes(section)) {
-    return <div className={css.detailEmpty}>{t('workItemDetailLoading')}</div>
-  }
-  if (error !== undefined) {
-    return <div className={css.detailSectionError} role="alert">
-      <span>{error.message}</span>
-      <Button variant="outline" onClick={onRetry}>{t('recoveryRetry')}</Button>
-    </div>
-  }
-  return <DetailRecords value={value} emptyLabel={emptyLabel} />
-}
-
 const titleKey = {
   requirement: 'filterRequirement',
   task: 'filterTask',
   bug: 'filterBug',
 } as const
-
-const DETAIL_SPLITTER_HEIGHT = 12
-const DETAIL_SECTION_MIN_HEIGHT = 112
-const DETAIL_SPLITTER_KEY_STEP = 3
-const DETAIL_PANEL_MIN_WIDTH = 420
-const DETAIL_PANEL_MAX_WIDTH = 820
-const DETAIL_PANEL_KEY_STEP = 32
-
-function detailPanelMaxWidth(): number {
-  return Math.min(DETAIL_PANEL_MAX_WIDTH, window.innerWidth * 0.4)
-}
-
-function detailSummaryShareBounds(splitHeight: number): { readonly min: number; readonly max: number } {
-  const availableHeight = Math.max(1, splitHeight - DETAIL_SPLITTER_HEIGHT)
-  const minimumShare = Math.min(50, DETAIL_SECTION_MIN_HEIGHT / availableHeight * 100)
-  const maximumShare = Math.max(50, (1 - DETAIL_SECTION_MIN_HEIGHT / availableHeight) * 100)
-  return { min: minimumShare, max: maximumShare }
-}
-
-function clampDetailSummaryShare(share: number, bounds: { readonly min: number; readonly max: number }): number {
-  return Math.min(bounds.max, Math.max(bounds.min, share))
-}
 
 function useCategory(store: WorkbenchStore, category: WorkItemCategory) {
   const snap = useWorkbenchSnapshot(store)
@@ -215,17 +83,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const sessions = useSessions(list => list)
   const sessionStatuses = useSessionStatus(statuses => statuses)
   const listRef = useRef<HTMLDivElement>(null)
-  const detailSplitRef = useRef<HTMLDivElement>(null)
-  const detailPanelRef = useRef<HTMLElement>(null)
-  const detailSplitterDrag = useRef<{ readonly pointerId: number; readonly startY: number; readonly startShare: number; readonly splitHeight: number } | undefined>(undefined)
-  const detailPanelDrag = useRef<{ readonly pointerId: number; readonly startX: number; readonly startWidth: number } | undefined>(undefined)
-  const scrollbarHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [detailPointerActive, setDetailPointerActive] = useState(false)
-  const [detailSummaryShare, setDetailSummaryShare] = useState(50)
-  const [detailSplitHeight, setDetailSplitHeight] = useState(0)
-  const [detailSplitterDragging, setDetailSplitterDragging] = useState(false)
-  const [detailPanelWidth, setDetailPanelWidth] = useState<number>()
-  const [detailPanelResizing, setDetailPanelResizing] = useState(false)
   const [detailTab, setDetailTab] = useState<'details' | 'children' | 'related' | 'tests' | 'reviews' | 'documents' | 'attachments'>('details')
   const [activityTab, setActivityTab] = useState<'sessions' | 'notes' | 'logs'>('sessions')
   const [composerSession, setComposerSession] = useState<{
@@ -242,6 +99,18 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
   const [bindingPending, setBindingPending] = useState(false)
   const [composerGeneration, setComposerGeneration] = useState(0)
   const composerAdmission = useRef<Promise<boolean>>(Promise.resolve(true))
+  const detailPanel = useWorkItemDetailPanel({
+    detailTab,
+    selectedWorkItemId: snap.selectedWorkItemId,
+    workItemDetailLoading: snap.workItemDetailLoading,
+  })
+  const { detailSplitRef, detailPanelRef, detailPointerActive, detailSummaryShare, detailSplitHeight,
+    detailSplitterDragging, detailPanelWidth, detailPanelResizing, detailShareBounds,
+    panelMinWidth, panelMaxWidth, splitterHeight, revealDetailScrollbars,
+    onDetailSplitterPointerDown, onDetailSplitterPointerMove, stopDetailSplitterDrag,
+    onDetailSplitterLostPointerCapture, onDetailSplitterKeyDown,
+    onDetailPanelPointerDown, onDetailPanelPointerMove, stopDetailPanelResize,
+    onDetailPanelLostPointerCapture, onDetailPanelKeyDown } = detailPanel
   const issues = snap.issuePage?.issues ?? []
   const selectedItem = issues.find(item => String(item.id) === String(snap.selectedWorkItemId))
   const workItemId = selectedItem?.id
@@ -351,116 +220,6 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
     renderDetailSection(section, value, emptyLabel, snap,
       () => { void store.loadWorkItemDetailSection(section, true) }, t)
   const isDetailSectionLoading = (section: WorkItemDetailSection) => snap.workItemDetail?.loadingSections.includes(section) === true
-  const detailShareBounds = detailSummaryShareBounds(detailSplitHeight)
-
-  useEffect(() => {
-    if (detailTab !== 'details' || snap.selectedWorkItemId === undefined) return
-    const split = detailSplitRef.current
-    if (split === null) return
-    const updateHeight = () => { setDetailSplitHeight(split.clientHeight) }
-    updateHeight()
-    const observer = new ResizeObserver(updateHeight)
-    observer.observe(split)
-    return () => { observer.disconnect() }
-  }, [detailTab, snap.selectedWorkItemId, snap.workItemDetailLoading])
-
-  useEffect(() => {
-    setDetailSummaryShare(current => clampDetailSummaryShare(current, detailShareBounds))
-  }, [detailShareBounds.max, detailShareBounds.min])
-
-  const revealDetailScrollbars = () => {
-    setDetailPointerActive(true)
-    if (scrollbarHideTimer.current !== undefined) window.clearTimeout(scrollbarHideTimer.current)
-    scrollbarHideTimer.current = window.setTimeout(() => {
-      setDetailPointerActive(false)
-      scrollbarHideTimer.current = undefined
-    }, 300)
-  }
-
-  const onDetailSplitterPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    const splitHeight = detailSplitRef.current?.clientHeight ?? detailSplitHeight
-    detailSplitterDrag.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startShare: detailSummaryShare,
-      splitHeight,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDetailSplitterDragging(true)
-    revealDetailScrollbars()
-  }
-
-  const onDetailSplitterPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = detailSplitterDrag.current
-    if (drag === undefined || drag.pointerId !== event.pointerId) return
-    const availableHeight = Math.max(1, drag.splitHeight - DETAIL_SPLITTER_HEIGHT)
-    const nextShare = drag.startShare + (event.clientY - drag.startY) / availableHeight * 100
-    setDetailSummaryShare(clampDetailSummaryShare(nextShare, detailSummaryShareBounds(drag.splitHeight)))
-    revealDetailScrollbars()
-  }
-
-  const stopDetailSplitterDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (detailSplitterDrag.current?.pointerId !== event.pointerId) return
-    detailSplitterDrag.current = undefined
-    setDetailSplitterDragging(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-  }
-
-  const onDetailSplitterKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const bounds = detailSummaryShareBounds(detailSplitRef.current?.clientHeight ?? detailSplitHeight)
-    const changes: Readonly<Record<string, number>> = {
-      ArrowUp: -DETAIL_SPLITTER_KEY_STEP, ArrowDown: DETAIL_SPLITTER_KEY_STEP,
-      PageUp: -10, PageDown: 10, Home: bounds.min - detailSummaryShare, End: bounds.max - detailSummaryShare,
-    }
-    const change = changes[event.key]
-    if (change === undefined) return
-    event.preventDefault()
-    setDetailSummaryShare(current => clampDetailSummaryShare(current + change, bounds))
-    revealDetailScrollbars()
-  }
-
-  const onDetailPanelPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    detailPanelDrag.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth(),
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    setDetailPanelResizing(true)
-  }
-
-  const onDetailPanelPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = detailPanelDrag.current
-    if (drag === undefined || drag.pointerId !== event.pointerId) return
-    const width = Math.max(DETAIL_PANEL_MIN_WIDTH, Math.min(detailPanelMaxWidth(), drag.startWidth + drag.startX - event.clientX))
-    setDetailPanelWidth(width)
-  }
-
-  const stopDetailPanelResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (detailPanelDrag.current?.pointerId !== event.pointerId) return
-    detailPanelDrag.current = undefined
-    setDetailPanelResizing(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-  }
-
-  const onDetailPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const currentWidth = detailPanelWidth ?? detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth()
-    const change = event.key === 'ArrowLeft' ? DETAIL_PANEL_KEY_STEP
-      : event.key === 'ArrowRight' ? -DETAIL_PANEL_KEY_STEP
-        : event.key === 'Home' ? DETAIL_PANEL_MIN_WIDTH - currentWidth
-        : event.key === 'End' ? detailPanelMaxWidth() - currentWidth : undefined
-    if (change === undefined) return
-    event.preventDefault()
-    setDetailPanelWidth(Math.max(DETAIL_PANEL_MIN_WIDTH, Math.min(detailPanelMaxWidth(), currentWidth + change)))
-  }
-
-  useEffect(() => () => {
-    if (scrollbarHideTimer.current !== undefined) window.clearTimeout(scrollbarHideTimer.current)
-  }, [])
 
   useEffect(() => {
     void store.loadWorkItemFilterData()
@@ -547,11 +306,11 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
           style={detailPanelWidth === undefined ? undefined : { '--work-item-detail-width': detailPanelWidth + 'px' } as CSSProperties}
           aria-label={t('workItemDetails')} onWheel={revealDetailScrollbars} onScrollCapture={revealDetailScrollbars}>
           <div className={css.detailPanelResizeHandle} role="separator" tabIndex={0} aria-orientation="vertical"
-            aria-label={t('workItemResizeDetailPanel')} aria-valuemin={DETAIL_PANEL_MIN_WIDTH}
-            aria-valuemax={Math.round(detailPanelMaxWidth())} aria-valuenow={Math.round(detailPanelWidth ?? detailPanelRef.current?.getBoundingClientRect().width ?? detailPanelMaxWidth())}
+            aria-label={t('workItemResizeDetailPanel')} aria-valuemin={panelMinWidth}
+            aria-valuemax={Math.round(panelMaxWidth())} aria-valuenow={Math.round(detailPanelWidth ?? detailPanelRef.current?.getBoundingClientRect().width ?? panelMaxWidth())}
             onPointerDown={onDetailPanelPointerDown} onPointerMove={onDetailPanelPointerMove}
             onPointerUp={stopDetailPanelResize} onPointerCancel={stopDetailPanelResize}
-            onLostPointerCapture={() => { detailPanelDrag.current = undefined; setDetailPanelResizing(false) }}
+            onLostPointerCapture={onDetailPanelLostPointerCapture}
             onKeyDown={onDetailPanelKeyDown} />
           <header className={css.detailHeader}>
             <div className={css.detailHeading}>
@@ -576,7 +335,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
             : snap.workItemDetailError ? <div className={css.detailEmpty} role="alert">{snap.workItemDetailError.message}</div>
               : detailTab === 'details' ? <div className={css.detailContent}>
                 <div ref={detailSplitRef} className={cx(css.detailSplit, detailSplitterDragging && css.detailSplitDragging)}
-                  style={{ '--detail-summary-size': `${Math.max(0, (detailSplitHeight - DETAIL_SPLITTER_HEIGHT) * detailSummaryShare / 100)}px` } as CSSProperties}>
+                  style={{ '--detail-summary-size': `${Math.max(0, (detailSplitHeight - splitterHeight) * detailSummaryShare / 100)}px` } as CSSProperties}>
                 <div className={css.detailSummary} onPointerEnter={revealDetailScrollbars} onPointerMove={revealDetailScrollbars}>
                   <dl className={css.detailGrid}>
                     <DetailField label={t('workItemAssignee')} value={detailString(detailed, 'assignee', 'name', 'login') ?? selectedItem.assigneeName} />
@@ -606,7 +365,7 @@ function GiteeWorkItemsPage({ store, bridge, category, t, useSessions, useSessio
                   aria-valuemax={Math.round(detailShareBounds.max)} aria-valuenow={Math.round(detailSummaryShare)}
                   onPointerDown={onDetailSplitterPointerDown} onPointerMove={onDetailSplitterPointerMove}
                   onPointerUp={stopDetailSplitterDrag} onPointerCancel={stopDetailSplitterDrag}
-                  onLostPointerCapture={() => { detailSplitterDrag.current = undefined; setDetailSplitterDragging(false) }}
+                  onLostPointerCapture={onDetailSplitterLostPointerCapture}
                   onKeyDown={onDetailSplitterKeyDown} onPointerEnter={revealDetailScrollbars} />
                 <section className={css.activitySection}>
                   <nav className={css.activityTabs} aria-label={t('workItemActivitySections')}>
@@ -697,86 +456,4 @@ export function GiteeTasksPage(props: TaskPageProps) {
 
 export function GiteeBugsPage(props: BugPageProps) {
   return <GiteeWorkItemsPage {...props} category="bug" />
-}
-
-function DetailField({ label, value }: { readonly label: string; readonly value: string | undefined }) {
-  return <div className={css.detailField}><dt>{label}</dt><dd>{value || '—'}</dd></div>
-}
-
-function countItems(value: unknown, fallback?: unknown): number {
-  const records = recordArray(value)
-  if (records.length > 0) return records.length
-  return typeof fallback === 'number' && Number.isSafeInteger(fallback) && fallback >= 0 ? fallback : 0
-}
-
-function recordArray(value: unknown): Record<string, unknown>[] {
-  if (Array.isArray(value)) return value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-  if (typeof value === 'object' && value !== null && 'data' in value) return recordArray((value as { data: unknown }).data)
-  return []
-}
-
-function detailString(value: Record<string, unknown> | undefined, ...keys: string[]): string | undefined {
-  let current: unknown = value
-  for (const key of keys) {
-    if (typeof current !== 'object' || current === null || !(key in current)) return undefined
-    current = (current as Record<string, unknown>)[key]
-  }
-  return typeof current === 'string' && current.length > 0 ? current : undefined
-}
-
-function detailStrings(value: unknown, objectKeys: readonly string[] = ['name', 'title']): string[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap(item => {
-    if (typeof item === 'string') return [item]
-    if (typeof item !== 'object' || item === null) return []
-    const record = item as Record<string, unknown>
-    for (const key of objectKeys) if (typeof record[key] === 'string') return [record[key] as string]
-    return []
-  })
-}
-
-function DetailRecords({ value, emptyLabel }: { readonly value: unknown; readonly emptyLabel: string }) {
-  const records = recordArray(value)
-  if (records.length === 0) return <div className={css.detailEmpty}>{emptyLabel}</div>
-  return <ul className={css.detailRecords}>{records.map((record, index) => {
-    const title = detailString(record, 'title') ?? detailString(record, 'name') ?? detailString(record, 'ident') ?? detailString(record, 'content') ?? '—'
-    const subtitle = detailString(record, 'state', 'title') ?? detailString(record, 'author', 'name') ?? detailString(record, 'created_at')
-    const url = safeDetailUrl(detailString(record, 'html_url') ?? detailString(record, 'url') ?? detailString(record, 'download_url'))
-    return <li key={String(record.id ?? record.uuid ?? index)}>
-      <div><strong>{title}</strong>{subtitle ? <span>{subtitle}</span> : null}</div>
-      {url ? <a href={url} target="_blank" rel="noopener noreferrer">↗</a> : null}
-    </li>
-  })}</ul>
-}
-
-function safeDetailUrl(value: string | undefined): string | undefined {
-  if (!value) return undefined
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function formatDate(value: string | undefined): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
-}
-
-function formatDateRange(start: string | undefined, end: string | undefined): string {
-  if (!start && !end) return '—'
-  if (!start) return formatDate(end)
-  if (!end) return formatDate(start)
-  return `${formatDate(start)} – ${formatDate(end)}`
-}
-
-function relativeSessionTime(timestamp: number, t: PropsLocale<typeof NS>['t']): string {
-  const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000))
-  if (elapsedMinutes < 1) return t('sessionTimeJustNow')
-  if (elapsedMinutes < 60) return t('sessionTimeMinutes', { n: elapsedMinutes })
-  const elapsedHours = Math.floor(elapsedMinutes / 60)
-  if (elapsedHours < 24) return t('sessionTimeHours', { n: elapsedHours })
-  return t('sessionTimeDays', { n: Math.floor(elapsedHours / 24) })
 }

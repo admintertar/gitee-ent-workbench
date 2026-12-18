@@ -1,3 +1,4 @@
+/** Markdown rendering and image preview for work-item descriptions. */
 import { useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, CSSProperties } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
@@ -24,6 +25,7 @@ interface MarkdownImageNode {
 
 const markdownParser = unified().use(remarkParse).use(remarkGfm)
 
+/** Only render HTTPS issue images, which are also the URLs accepted by the image preview. */
 function isHttpsUrl(value: string | undefined): value is string {
   if (value === undefined) return false
   try {
@@ -46,6 +48,7 @@ function collectMarkdownImages(node: MarkdownImageNode, images: MarkdownImage[],
   for (const child of node.children ?? []) collectMarkdownImages(child, images, ranges)
 }
 
+/** Remove inline image syntax from markdown while keeping the alt text readable. */
 function extractImages(value: string): { readonly text: string; readonly images: readonly MarkdownImage[] } {
   const tree = markdownParser.parse(value) as unknown as MarkdownImageNode
   const images: MarkdownImage[] = []

@@ -9,19 +9,19 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountSnapshot } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
-import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
-import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
-import { GiteeDeepSeekAccountSection } from '../src/client/GiteeDeepSeekAccountSection.tsx'
+import { GiteeSidebar } from '../src/client/features/sidebar/GiteeSidebar.tsx'
+import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/features/account/GiteeAccountSettingsSection.tsx'
+import { GiteeDeepSeekAccountIcon, GiteeDeepSeekAccountSection } from '../src/client/features/deepseek-account/GiteeDeepSeekAccountSection.tsx'
 import { formatBalance } from '../src/client/formatDeepSeekBalance.ts'
-import { createRepositoryCount, createWorkItemCount } from '../src/client/GiteeMainPanels.tsx'
-import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
-import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
-import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
-import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from '../src/client/GiteeWorkItemsPage.tsx'
+import { createRepositoryCount, createWorkItemCount } from '../src/client/features/sidebar/GiteeMainPanels.tsx'
+import { GiteeBrandMark, GiteeBrandName } from '../src/client/features/sidebar/GiteeSidebarSlots.tsx'
+import { GiteeRepositoriesPage } from '../src/client/features/repositories/GiteeRepositoriesPage.tsx'
+import { GiteeKnowledgePage } from '../src/client/features/knowledge/GiteeKnowledgePage.tsx'
+import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from '../src/client/features/work-items/GiteeWorkItemsPage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
 import { buildWorkItemPrompt, classifyWorkItemCategory, repositoryPathOf } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
-import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
+import { WorkbenchPage } from '../src/client/features/overview/WorkbenchPage.tsx'
 import {
   AUTO_REFRESH_INTERVAL_MS,
   WORK_ITEM_DRAFT_RENEW_INTERVAL_MS,
@@ -88,8 +88,8 @@ const emptySessions: SessionListState = {
   current: undefined,
 } as unknown as SessionListState
 
-const sidebarCss = readFileSync(resolve(import.meta.dirname, '../src/client/GiteeSidebar.module.css'), 'utf8')
-const workItemsCss = readFileSync(resolve(import.meta.dirname, '../src/client/GiteeWorkItemsPage.module.css'), 'utf8')
+const sidebarCss = readFileSync(resolve(import.meta.dirname, '../src/client/features/sidebar/GiteeSidebar.module.css'), 'utf8')
+const workItemsCss = readFileSync(resolve(import.meta.dirname, '../src/client/features/work-items/GiteeWorkItemsPage.module.css'), 'utf8')
 
 function HarnessFrame({
   store,
@@ -1321,6 +1321,11 @@ describe('gitee-ent-workbench', () => {
     // Missing MCP token prompts token setup.
     await screen.findByRole('heading', { name: '配置 Gitee 企业 MCP 令牌' })
     fireEvent.change(screen.getByLabelText('MCP 企业令牌'), { target: { value: 'mcp-secret-xyz' } })
+    fireEvent.click(screen.getByRole('button', { name: '切换企业' }))
+    await screen.findByText('Acme Corp')
+    fireEvent.click(screen.getByText('Acme Corp'))
+    await screen.findByRole('heading', { name: '配置 Gitee 企业 MCP 令牌' })
+    expect(screen.getByDisplayValue('mcp-secret-xyz')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '保存企业令牌' }))
 
     expect(JSON.stringify(window.localStorage)).not.toContain('mcp-secret-xyz')
@@ -1341,6 +1346,11 @@ describe('gitee-ent-workbench', () => {
       (directoryFactoryCalls[0]!.props.onPicked as (path: string) => void)('/Users/dev/unified-platform')
     })
     await screen.findByDisplayValue('/Users/dev/unified-platform')
+    fireEvent.click(screen.getByRole('button', { name: '返回项目列表' }))
+    await screen.findByText('Unified Platform')
+    fireEvent.click(screen.getByText('Unified Platform'))
+    await screen.findByRole('heading', { name: '绑定本地项目根目录' })
+    expect(screen.getByDisplayValue('/Users/dev/unified-platform')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '绑定目录并进入工作台' }))
 
     // Entering workbench opens the overview panel without selecting a work item.
@@ -1732,13 +1742,13 @@ describe('gitee-ent-workbench', () => {
     const meta = registered[0]!.meta?.() as { stylesheets?: Record<string, { text: () => string }> } | undefined
     expect(Object.keys(meta?.stylesheets ?? {})).toEqual(
       expect.arrayContaining([
-        'src/client/SetupViews.module.css',
-        'src/client/GiteeWorkItemsPage.module.css',
-        'src/client/WorkItemSessionMarker.module.css',
-        'src/client/GiteeAccountLauncher.module.css',
-        'src/client/GiteeAccountSettingsSection.module.css',
-        'src/client/GiteeDeepSeekAccountSection.module.css',
-        'src/client/GiteeDeepSeekPlatformPage.module.css',
+        'src/client/features/setup/SetupViews.module.css',
+        'src/client/features/work-items/GiteeWorkItemsPage.module.css',
+        'src/client/features/work-items/WorkItemSessionMarker.module.css',
+        'src/client/features/account/GiteeAccountLauncher.module.css',
+        'src/client/features/account/GiteeAccountSettingsSection.module.css',
+        'src/client/features/deepseek-account/GiteeDeepSeekAccountSection.module.css',
+        'src/client/features/deepseek-account/GiteeDeepSeekPlatformPage.module.css',
       ]),
     )
 
@@ -1950,7 +1960,7 @@ describe('gitee-ent-workbench', () => {
       { id: 'account', order: -10, priority: -1, label: 'deepSeekAccountNav' },
       { id: 'gitee-account', order: -20, priority: undefined, label: 'giteeAccountSettingsTitle' },
     ])
-    expect(registerSpecs.filter(spec => spec.name === 'settings.section.icon').map(spec => spec.id)).toEqual(['gitee-account'])
+    expect(registerSpecs.filter(spec => spec.name === 'settings.section.icon').map(spec => spec.id)).toEqual(['account', 'gitee-account'])
     expect(registerSpecs.filter(spec => spec.name === 'shell.overlay').map(spec => spec.id)).toEqual(['gitee-deepseek-platform-page'])
 
     await workbenchStore!.chooseEnterprise({ id: 11, name: 'Acme Corp' })
@@ -2125,6 +2135,41 @@ describe('gitee-ent-workbench', () => {
     expect((screen.getByRole('button', { name: '使用 Gitee 授权' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('preserves unsaved OAuth form values when another setup phase replaces the OAuth view', async () => {
+    let connected = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({ connected, user: connected ? { id: 7, login: 'alice', name: 'Alice' } : null,
+          oauthExpiresAt: null, mcpTokenConfigured: true })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises?')) {
+        return makeJsonResponse({ enterprises: [{ id: 11, name: 'Acme Corp', path: 'acme' }] })
+      }
+      if (url === '/gitee-ent-workbench/api/oauth/logout') return makeJsonResponse({ ok: true })
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { store } = renderWorkbenchFrame(makeBridge())
+    await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
+    const disclosure = screen.getByText('OAuth 回调地址与客户端配置').closest('details') as HTMLDetailsElement
+    fireEvent.click(disclosure.querySelector('summary')!)
+    fireEvent.change(screen.getByLabelText('OAuth Client ID'), { target: { value: 'pending-client-id' } })
+    fireEvent.change(screen.getByLabelText('OAuth Client Secret'), { target: { value: 'pending-client-secret' } })
+
+    connected = true
+    await store.bootstrap()
+    await screen.findByText('Acme Corp')
+    await store.logout()
+
+    await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
+    expect(screen.getByDisplayValue('pending-client-id')).toBeTruthy()
+    expect((screen.getByLabelText('OAuth Client Secret') as HTMLInputElement).value).toBe('pending-client-secret')
+    expect(window.localStorage.getItem('gitee-ent-workbench:state:v1') ?? '').not.toContain('pending-client-secret')
+    store.dispose()
+  })
+
   it('routes the Gitee account menu through DSH native settings and preserves other settings', async () => {
     savePersistedState({
       recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
@@ -2196,6 +2241,25 @@ describe('gitee-ent-workbench', () => {
     expect(calls).toContain('/gitee-ent-workbench/api/oauth/logout')
   })
 
+  it('keeps one accessible DeepSeek settings entry when the native account section appears', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../src/client/features/deepseek-account/GiteeDeepSeekAccountSection.module.css'), 'utf8')
+    const nav = (signedIn: boolean, label: string) => <nav>
+      <button><GiteeDeepSeekAccountIcon size={16} active />{label}</button>
+      <button>Gitee</button>
+      {signedIn && <button><GiteeDeepSeekAccountIcon size={16} active />{label}</button>}
+    </nav>
+    const { rerender, container } = render(nav(false, zh.deepSeekAccountNav))
+    const iconClass = container.querySelector('svg')!.getAttribute('class')!
+    const style = document.createElement('style')
+    style.textContent = css.replaceAll('.accountNavIcon', '.' + iconClass)
+    document.head.append(style)
+    onTestFinished(() => style.remove())
+    for (const [signedIn, label] of [[true, zh.deepSeekAccountNav], [true, en.deepSeekAccountNav], [false, en.deepSeekAccountNav]] as const) {
+      rerender(nav(signedIn, label))
+      expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([label, 'Gitee'])
+    }
+  })
+
   it('renders the plugin-owned DeepSeek account page and confirms sign-out', async () => {
     const platformProfile = { status: 'ready' as const, value: { id: 'user-7', name: 'Rose', contact: 'rose@example.com', avatarUrl: undefined } }
     const platformBalance = { status: 'ready' as const, value: [{ currency: 'CNY' as const, balance: '123.45' }], bonusWallets: [] }
@@ -2226,10 +2290,16 @@ describe('gitee-ent-workbench', () => {
     const accountPage = await screen.findByRole('region', { name: 'DeepSeek 账号与余额页' })
     expect(within(accountPage).getByText('Rose')).toBeTruthy()
     expect(within(accountPage).getByText('¥123.45')).toBeTruthy()
-    expect(within(accountPage).getByRole('link', { name: '查询用量' }).getAttribute('href')).toBe(accountView.links.usageUrl)
-    expect(within(accountPage).getByRole('link', { name: '充值' }).getAttribute('href')).toBe(accountView.links.topUpUrl)
-    expect(within(accountPage).getByRole('link', { name: '查询用量' }).getAttribute('target')).toBe('_blank')
-    fireEvent.click(within(accountPage).getByRole('button', { name: '退出登录' }))
+    const usage = within(accountPage).getByRole('link', { name: '查询用量' })
+    const topUp = within(accountPage).getByRole('link', { name: '充值' })
+    const signOutButton = within(accountPage).getByRole('button', { name: '退出登录' })
+    expect(usage.getAttribute('href')).toBe(accountView.links.usageUrl)
+    expect(topUp.getAttribute('href')).toBe(accountView.links.topUpUrl)
+    expect(usage.getAttribute('target')).toBe('_blank')
+    expect([...usage.parentElement!.children]).toEqual([usage, topUp, signOutButton])
+    expect(topUp.className).toBe(usage.className)
+    expect(signOutButton.className).toContain('primary')
+    fireEvent.click(signOutButton)
     await screen.findByRole('dialog', { name: '退出登录' })
     expect(hasRunningTasks).toHaveBeenCalledOnce()
     fireEvent.click(within(screen.getByRole('dialog', { name: '退出登录' })).getAllByRole('button', { name: '取消' }).at(-1)!)

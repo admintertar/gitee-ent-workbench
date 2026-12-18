@@ -1,3 +1,4 @@
+/** Persist work-item session bindings and their versioned storage domain. */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'

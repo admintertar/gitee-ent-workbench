@@ -11,9 +11,13 @@ Gitee 菜单注册在 single slot `settings.launcher`，优先级为 `-100`。�
 ## 主要源码
 
 - src/client/index.ts 注册 DSH slots、菜单、设置分区和工作台视图。
-- src/client/workbenchStore.ts 管理 OAuth/MCP 引导、项目恢复、自动刷新和会话关联。
-- src/client/SetupViews.tsx 与 src/client/GiteeAccountSettingsSection.tsx 实现配置引导和账号设置。
-- src/client/GiteeSidebar.tsx 与 src/client/GiteeMainPanels.tsx 实现工作项浏览及主面板导航。
+- src/client/workbenchStore.ts 组合各功能状态模块，提供共享快照与现有工作台动作入口。
+- src/client/features/setup/ 拆分 OAuth、企业、项目、MCP Token、目录绑定和恢复视图。store.ts 管理启动恢复与凭据保存后的引导，projects.ts 管理项目加载、目录绑定与自动刷新。
+- src/client/features/account/ 与 src/client/features/deepseek-account/ 实现 Gitee 和 DeepSeek 账号设置，account/store.ts 管理 OAuth 授权、Desktop 授权轮询与退出。
+- src/client/features/overview/、src/client/features/repositories/ 和 src/client/features/knowledge/ 实现概览、代码仓库与知识库面板。
+- src/client/features/sidebar/ 实现工作区侧栏和主面板导航。
+- src/client/features/work-items/ 实现需求、任务和缺陷浏览，含会话生命周期、详情展示与缓存。
+- src/client/component/ 存放多个功能共用的 Gitee 图标组件。
 - scripts/build.mjs 编译 Client TypeScript 并构建 DSH lazy-CJS 与 CSS Modules bundle。
 
 ## 验证

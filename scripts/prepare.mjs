@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -13,6 +14,9 @@ try {
 }
 const { build } = await import(pathToFileURL(tsdownPath).href)
 
+// 打包会清空 types 并生成单文件 Host。同步移除目录外的 tsc 缓存，
+// 让下次本地构建重新生成入口依赖的所有子模块和声明文件。
+await rm(resolve(repositoryRoot, 'host/lib/tsconfig.tsbuildinfo'), { force: true })
 await build({
   cwd: repositoryRoot,
   entry: { index: 'host/src/index.ts' },
