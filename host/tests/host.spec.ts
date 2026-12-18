@@ -22,6 +22,7 @@ interface RequestRecord {
 interface CredentialFixture {
   readonly provider: CredentialProvider
   readonly values: Map<string, string>
+  readonly records: Map<string, import('@deepseek-ai/dsh-credentials').CredentialRecord>
 }
 
 interface HostFixture {
@@ -76,8 +77,9 @@ function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value
   return { promise, resolve }
 }
 
-async function credentialFixture(): Promise<CredentialFixture> {
+async function credentialFixture(options: { readonly failRecordReads?: boolean } = {}): Promise<CredentialFixture> {
   const values = new Map<string, string>()
+  const records = new Map<string, import('@deepseek-ai/dsh-credentials').CredentialRecord>()
   const provider = {
     resolve: async (reference: string) => {
       const value = values.get(String(reference))
@@ -86,8 +88,21 @@ async function credentialFixture(): Promise<CredentialFixture> {
     describe: async (reference: string) => ({ configured: values.has(String(reference)), writable: true }),
     set: async (reference: string, value: string) => { values.set(String(reference), value) },
     unset: async (reference: string) => { values.delete(String(reference)) },
+    readRecord: async (key: string) => {
+      if (options.failRecordReads) throw new Error('Credential record storage is unavailable.')
+      return records.get(String(key))
+    },
+    describeRecord: async (key: string) => ({ configured: records.has(String(key)), writable: true }),
+    listRecords: async () => [],
+    modifyRecord: async (key: string, mutate: (current: import('@deepseek-ai/dsh-credentials').CredentialRecord | undefined) => Promise<import('@deepseek-ai/dsh-credentials').CredentialRecord | undefined>) => {
+      const current = records.get(String(key))
+      const next = await mutate(current)
+      if (next !== undefined) records.set(String(key), next)
+      return next ?? current
+    },
+    deleteRecord: async (key: string) => { records.delete(String(key)) },
   } as CredentialProvider
-  return { provider, values }
+  return { provider, values, records }
 }
 
 async function boot(
@@ -117,6 +132,7 @@ async function boot(
     issueHandler: undefined as ((call: number) => Promise<Response>) | undefined,
   }
   const credentials = existingCredentials ?? await credentialFixture()
+  context.provide('shellEnv', { register: () => () => {} } as never)
   context.provide('tools', {
     register: (definition: Record<string, unknown>) => {
       const name = String(definition.name)
@@ -374,6 +390,19 @@ async function authorize(fixture: HostFixture): Promise<string> {
 }
 
 describe('Gitee Enterprise workbench Host', () => {
+  it('registers workbench routes when SSH credential storage is unavailable', async () => {
+    const fixture = await boot(await credentialFixture({ failRecordReads: true }))
+    try {
+      const status = await requestJson<{ connected: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`,
+      )
+      expect(status.response.status).toBe(200)
+      expect(status.value.connected).toBe(false)
+    } finally {
+      await fixture.context.fiber.dispose()
+    }
+  })
+
   it('keeps a prepared work-item session hidden until its first prompt activates the binding', async () => {
     const fixture = await boot()
     try {

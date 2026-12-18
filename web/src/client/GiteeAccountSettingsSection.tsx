@@ -1,6 +1,6 @@
 /** Gitee account and enterprise token settings registered in DSH's native settings panel. */
 import { useCallback, useEffect, useState } from 'react'
-import { Button, IconUserOutlineMedium, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconCopyOutlineRegular, IconUserOutlineMedium, Input, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsLauncherOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
@@ -51,16 +51,41 @@ export function GiteeAccountSettingsLauncher({
   )
 }
 
-export function GiteeAccountSettingsSection({ store, t, useDeepSeekAccount, account, openSettings }: GiteeAccountSettingsSectionProps) {
+export function GiteeAccountSettingsSection({ store, t }: GiteeAccountSettingsSectionProps) {
   const snap = useWorkbenchSnapshot(store)
-  const deepSeekAccount = useDeepSeekAccount(value => value)
-  const [deepSeekError, setDeepSeekError] = useState(false)
-  const [checkingDeepSeekTasks, setCheckingDeepSeekTasks] = useState(false)
-  const [deepSeekSignOutImpact, setDeepSeekSignOutImpact] = useState<boolean | 'unknown'>()
-  const [deepSeekSignOutBusy, setDeepSeekSignOutBusy] = useState(false)
   const [token, setToken] = useState('')
+  const [sshKey, setSshKey] = useState<string | null>(null)
+  const [sshKeyLoading, setSshKeyLoading] = useState(true)
+  const [sshKeyBusy, setSshKeyBusy] = useState(false)
+  const [sshKeyError, setSshKeyError] = useState(false)
   const busy = snap.busyAction === 'save-mcp' || snap.busyAction === 'delete-mcp'
   const displayName = snap.user?.name?.trim() || snap.user?.login || t('accountGuest')
+  const { copied: sshKeyCopied, onCopy: copySshKey } = useClipboardCopy(sshKey ?? '')
+
+  useEffect(() => {
+    let active = true
+    void store.getSshKey().then(result => {
+      if (active) setSshKey(result.publicKey)
+    }).catch(() => {
+      if (active) setSshKeyError(true)
+    }).finally(() => {
+      if (active) setSshKeyLoading(false)
+    })
+    return () => { active = false }
+  }, [store])
+
+  const generateSshKey = async () => {
+    setSshKeyBusy(true)
+    setSshKeyError(false)
+    try {
+      const result = await store.generateSshKey()
+      setSshKey(result.publicKey)
+    } catch {
+      setSshKeyError(true)
+    } finally {
+      setSshKeyBusy(false)
+    }
+  }
 
   const saveToken = async () => {
     try {
@@ -78,75 +103,12 @@ export function GiteeAccountSettingsSection({ store, t, useDeepSeekAccount, acco
     }
   }
 
-  const deepSeekSignedIn = deepSeekAccount.view?.status === 'credential-stored' && !deepSeekAccount.failed
-  const openDeepSeekSettings = useCallback((): void => { openSettings('account') }, [openSettings])
-  const requestDeepSeekSignOut = useCallback(async (): Promise<void> => {
-    setCheckingDeepSeekTasks(true)
-    try { setDeepSeekSignOutImpact(await account.hasRunningTasks()) }
-    catch { setDeepSeekSignOutImpact('unknown') }
-    finally { setCheckingDeepSeekTasks(false) }
-  }, [account])
-  const confirmDeepSeekSignOut = useCallback(async (): Promise<void> => {
-    setDeepSeekSignOutBusy(true)
-    setDeepSeekError(false)
-    try {
-      await account.signOut()
-      setDeepSeekSignOutImpact(undefined)
-    } catch { setDeepSeekError(true) }
-    finally { setDeepSeekSignOutBusy(false) }
-  }, [account])
-  const dismissDeepSeekSignOut = useCallback((): void => {
-    if (!deepSeekSignOutBusy) setDeepSeekSignOutImpact(undefined)
-  }, [deepSeekSignOutBusy])
-
   return (
     <section className={css.account} aria-label={t('giteeAccountSettingsTitle')}>
       <h2 className={css.title}>{t('giteeAccountSettingsTitle')}</h2>
       {snap.user ? <AccountProfile user={snap.user} displayName={displayName} t={t} /> : (
         <div className={css.empty}>{t('giteeAccountDisconnected')}</div>
       )}
-
-      <section className={css.token} aria-label={t('deepSeekAccountTitle')}>
-        <div className={css.tokenHeading}>
-          <h3>{t('deepSeekAccountTitle')}</h3>
-          <span data-configured={deepSeekSignedIn}>
-            {deepSeekAccount.failed ? t('deepSeekAccountUnavailable') : deepSeekAccount.view === undefined
-              ? t('deepSeekAccountLoading') : deepSeekSignedIn ? t('deepSeekAccountSignedIn') : t('deepSeekAccountSignedOut')}
-          </span>
-        </div>
-        <p>{t('deepSeekAccountDescription')}</p>
-        {deepSeekError ? <div className={css.error} role="alert">{t('deepSeekSignOutFailed')}</div> : null}
-        <div className={css.tokenActions}>
-          <Button variant="outline" disabled={deepSeekAccount.failed || deepSeekAccount.view === undefined}
-            onClick={openDeepSeekSettings}>
-            {t('deepSeekAccountOpen')}
-          </Button>
-          {deepSeekSignedIn ? <Button variant="outline" disabled={checkingDeepSeekTasks || deepSeekSignOutBusy}
-            onClick={requestDeepSeekSignOut}>{t('deepSeekSignOut')}</Button> : null}
-        </div>
-      </section>
-      {deepSeekSignOutImpact !== undefined ? (
-        <Modal
-          open
-          title={t('deepSeekSignOutConfirmTitle')}
-          closeLabel={t('cancel')}
-          tone="warning"
-          description={t(deepSeekSignOutImpact === 'unknown'
-            ? 'deepSeekSignOutUnknown' : deepSeekSignOutImpact ? 'deepSeekSignOutRunning' : 'deepSeekSignOutDescription')}
-          onClose={dismissDeepSeekSignOut}
-          footer={
-            <>
-              <Button variant="outline" disabled={deepSeekSignOutBusy} onClick={dismissDeepSeekSignOut}>
-                {t('cancel')}
-              </Button>
-              <Button variant="primary" disabled={deepSeekSignOutBusy}
-                onClick={() => { void confirmDeepSeekSignOut() }}>
-                {t('deepSeekSignOut')}
-              </Button>
-            </>
-          }
-        />
-      ) : null}
 
       <section className={css.token} aria-label={t('mcpTitle')}>
         <div className={css.tokenHeading}>
@@ -176,11 +138,30 @@ export function GiteeAccountSettingsSection({ store, t, useDeepSeekAccount, acco
       <section className={css.token} aria-label={t('gitSshKeyTitle')}>
         <div className={css.tokenHeading}>
           <h3>{t('gitSshKeyTitle')}</h3>
+          <span data-configured={sshKey !== null}>{sshKey === null ? t('gitSshKeyMissing') : t('gitSshKeyGenerated')}</span>
         </div>
         <p>{t('gitSshKeyDesc')}</p>
+        {sshKeyError ? <div className={css.error} role="alert">{t('gitSshKeyError')}</div> : null}
+        {sshKeyLoading ? <div>{t('gitSshKeyLoading')}</div> : null}
+        {sshKey !== null ? (
+          <div className={css.sshKeyValue}>
+            <code>{sshKey}</code>
+            <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copySshKey}>
+              {sshKeyCopied ? t('gitSshKeyCopied') : t('gitSshKeyCopy')}
+            </Button>
+          </div>
+        ) : null}
+        <p>{t('gitSshKeyGuide')}</p>
+        <div className={css.tokenActions}>
+          {sshKey === null ? (
+            <Button type="button" variant="primary" disabled={sshKeyLoading || sshKeyBusy} onClick={() => { void generateSshKey() }}>
+              {sshKeyBusy ? t('gitSshKeyGenerating') : t('gitSshKeyGenerate')}
+            </Button>
+          ) : null}
         <a className={css.link} href={GITEE_SSH_KEYS_URL} target="_blank" rel="noopener noreferrer">
           {t('gitSshKeyLink')}
         </a>
+        </div>
       </section>
     </section>
   )

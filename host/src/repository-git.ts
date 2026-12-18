@@ -22,20 +22,47 @@ export function normalizeRepositoryPath(value: string): string | undefined {
   return path
 }
 
-// Use the user's SSH agent and ~/.ssh/config, without inheriting Git URL
-// rewrites, repository overrides or service tokens from the Host process.
-function gitEnvironment(): NodeJS.ProcessEnv {
+// Ignore ambient Git configuration and service tokens. When configured, the
+// plugin's signing-only agent is selected explicitly for this Gitee checkout.
+function gitEnvironment(sshAgentSocket?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
     GIT_ALLOW_PROTOCOL: 'ssh',
-    GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15',
+    GIT_SSH_COMMAND: sshCommand(sshAgentSocket),
   }
   for (const key of ['PATH', 'HOME', 'SSH_AUTH_SOCK', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'USERPROFILE']) {
     if (process.env[key]) env[key] = process.env[key]
   }
   return env
+}
+
+function shellQuote(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'"
+}
+
+function sshCommand(sshAgentSocket?: string): string {
+  return [
+    ...(sshAgentSocket === undefined ? [] : ['env', 'SSH_AUTH_SOCK=' + shellQuote(sshAgentSocket)]),
+    'ssh',
+    '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15',
+  ].join(' ')
+}
+
+/** Make the generated Host identity persist for ordinary Git commands in this checkout. */
+export async function configureRepositorySshAgent(state: RepositoryState, sshAgentSocket: string): Promise<void> {
+  const url = 'git@gitee.com:' + state.fullPath + '.git'
+  try {
+    await run('git', ['config', '--local', 'remote.origin.url', url], {
+      cwd: state.path, env: gitEnvironment(sshAgentSocket), timeout: 10_000,
+    })
+    await run('git', ['config', '--local', 'core.sshCommand', sshCommand(sshAgentSocket)], {
+      cwd: state.path, env: gitEnvironment(sshAgentSocket), timeout: 10_000,
+    })
+  } catch {
+    throw new Error('无法为本地仓库配置 Gitee SSH 身份。')
+  }
 }
 
 async function entry(path: string) {
@@ -79,7 +106,7 @@ export async function inspectRepository(root: string, fullPath: string): Promise
   return { ...state, status: ready ? 'ready' : 'conflict' }
 }
 
-async function cloneRepository(root: string, state: RepositoryState, signal?: AbortSignal): Promise<RepositoryState> {
+async function cloneRepository(root: string, state: RepositoryState, signal?: AbortSignal, sshAgentSocket?: string): Promise<RepositoryState> {
   const base = dirname(state.path)
   let temp: string | undefined
   try {
@@ -89,9 +116,12 @@ async function cloneRepository(root: string, state: RepositoryState, signal?: Ab
     temp = await mkdtemp(join(base, '.gitee-clone-'))
     const url = 'git@gitee.com:' + state.fullPath + '.git'
     await run('git', ['clone', '--quiet', '--origin', 'origin', '--', url, '.'], {
-      cwd: temp, env: gitEnvironment(), timeout: 300_000, signal,
+      cwd: temp, env: gitEnvironment(sshAgentSocket), timeout: 300_000, signal,
     })
     if (!await matchesOrigin(temp, state.fullPath)) throw new Error('invalid origin')
+    if (sshAgentSocket !== undefined) {
+      await configureRepositorySshAgent({ ...state, path: temp }, sshAgentSocket)
+    }
     const latest = await inspectRepository(root, state.fullPath)
     if (latest.status !== 'missing') return latest
     signal?.throwIfAborted()
@@ -107,16 +137,19 @@ async function cloneRepository(root: string, state: RepositoryState, signal?: Ab
 }
 
 /** Serialize by destination, including different namespaces with the same short name. */
-export async function ensureRepository(root: string, fullPath: string, signal?: AbortSignal): Promise<RepositoryState> {
+export async function ensureRepository(root: string, fullPath: string, signal?: AbortSignal, sshAgentSocket?: string): Promise<RepositoryState> {
   signal?.throwIfAborted()
   const state = await inspectRepository(root, fullPath)
-  if (state.status !== 'missing') return state
+  if (state.status !== 'missing') {
+    if (state.status === 'ready' && sshAgentSocket !== undefined) await configureRepositorySshAgent(state, sshAgentSocket)
+    return state
+  }
   const active = pending.get(state.path)
   if (active) {
     await active.catch(() => undefined)
-    return ensureRepository(root, fullPath, signal)
+    return ensureRepository(root, fullPath, signal, sshAgentSocket)
   }
-  const operation = cloneRepository(root, state, signal)
+  const operation = cloneRepository(root, state, signal, sshAgentSocket)
   pending.set(state.path, operation)
   try {
     return await operation

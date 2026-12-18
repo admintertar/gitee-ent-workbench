@@ -14,8 +14,9 @@ import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
-import { ensureRepository, inspectRepository, normalizeRepositoryPath } from './repository-git.ts'
+import { configureRepositorySshAgent, ensureRepository, inspectRepository, normalizeRepositoryPath } from './repository-git.ts'
 import type { RepositoryState } from './repository-git.ts'
+import { createGiteeSshKey, readGiteeSshKey, startGiteeSshAgent } from './ssh-key.ts'
 import z from '@deepseek-ai/schemastery'
 import { workItemSessionDomain, workItemSessionKey, workItemSessionSummarySchema } from './work-item-sessions.ts'
 import { MAX_WORK_ITEM_CONTEXT_BYTES, createWorkItemContextPreStep, workItemContextProjection } from './work-item-context.ts'
@@ -23,7 +24,7 @@ import { MAX_WORK_ITEM_CONTEXT_BYTES, createWorkItemContextPreStep, workItemCont
 /** Cordis function-plugin name. */
 export const name = 'gitee-ent-workbench'
 /** Host services used by the routes and Gitee MCP Server registration. */
-export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'agents', 'sessionProjections', 'workspaceRegistry', 'connection.authentication']
+export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'agents', 'sessionProjections', 'workspaceRegistry', 'tools', 'connection.authentication']
 
 /** Workbench Host configuration. */
 export interface Config {
@@ -583,12 +584,75 @@ function asApiFailure(error: unknown): ApiFailure {
 
 /** Register OAuth, Gitee data, and Gitee MCP integration for the plugin lifetime. */
 export async function apply(ctx: Context, config: Config): Promise<void> {
+  let activeSshAgent: Awaited<ReturnType<typeof startGiteeSshAgent>> | undefined
+  let sshAgentRefresh: Promise<void> = Promise.resolve()
+  const stopSshAgent = async (): Promise<void> => {
+    if (activeSshAgent === undefined) return
+    await activeSshAgent.close()
+    activeSshAgent = undefined
+  }
   const storageDomain = (ctx as Context & {
     storageDomain: { open(spec: typeof workItemSessionDomain): Promise<Domain<typeof workItemSessionDomain>> }
   }).storageDomain
   const sessionBindings = await storageDomain.open(workItemSessionDomain)
   ctx.effect(() => () => { void sessionBindings.close() }, 'gitee-ent-workbench: work item session bindings')
   const bindings = sessionBindings.table('bindings')
+  const refreshSshAgent = (): Promise<void> => {
+    const operation = sshAgentRefresh.then(async () => {
+      const key = await readGiteeSshKey(ctx)
+      if (key === undefined) {
+        await stopSshAgent()
+        return
+      }
+      await stopSshAgent()
+      activeSshAgent = await startGiteeSshAgent(key)
+    })
+    sshAgentRefresh = operation.catch(() => {})
+    return operation
+  }
+  try {
+    await refreshSshAgent()
+  } catch (error) {
+    ctx.logger.warn('Gitee SSH agent initialization failed, continuing without SSH integration: %s', String(error))
+  }
+  ctx.effect(() => () => { void stopSshAgent() }, 'gitee-ent-workbench: SSH agent')
+  ctx.on('credentials/record-updated', (key: string) => {
+    if (key === 'gitee-ent-workbench/ssh-key') void refreshSshAgent().catch(error => ctx.logger.warn('Gitee SSH agent update failed: %s', String(error)))
+  })
+  const shellEnv = ctx.get('shellEnv') as {
+    register: (contributor: {
+      readonly name: string
+      readonly variables: Readonly<Record<string, { readonly description: string }>>
+      readonly resolve: (execution: import('@deepseek-ai/dsh-tools').ToolExecution) => Readonly<Record<string, string>>
+    }) => () => void
+    registerTrusted?: (contributor: {
+      readonly name: string
+      readonly resolve: (execution: import('@deepseek-ai/dsh-tools').ToolExecution) => Readonly<Record<string, string>>
+    }) => () => void
+  } | undefined
+  const disposeShellEnv = shellEnv?.register({
+    name: 'gitee-ent-workbench-ssh-agent',
+    variables: {
+      DSH_GITEE_SSH_AUTH_SOCK: { description: 'Gitee SSH agent socket available to sessions bound to Gitee work items.' },
+    },
+    resolve: execution => {
+      if (execution.agent === undefined || activeSshAgent === undefined) return {}
+      const binding = [...bindings.keys()].map(key => bindings.get(key))
+        .find(candidate => candidate !== undefined && candidate.sessionId === execution.agent?.session.id && candidate.active !== false)
+      return binding === undefined ? {} : { DSH_GITEE_SSH_AUTH_SOCK: activeSshAgent.socketPath }
+    },
+  })
+  if (disposeShellEnv !== undefined) ctx.effect(() => disposeShellEnv, 'gitee-ent-workbench: SSH agent environment')
+  const disposeTrustedAgentEnv = shellEnv?.registerTrusted?.({
+    name: 'gitee-ent-workbench-ssh-agent',
+    resolve: execution => {
+      if (execution.agent === undefined || activeSshAgent === undefined) return {}
+      const binding = [...bindings.keys()].map(key => bindings.get(key))
+        .find(candidate => candidate !== undefined && candidate.sessionId === execution.agent?.session.id && candidate.active !== false)
+      return binding === undefined ? {} : { SSH_AUTH_SOCK: activeSshAgent.socketPath }
+    },
+  })
+  if (disposeTrustedAgentEnv !== undefined) ctx.effect(() => disposeTrustedAgentEnv, 'gitee-ent-workbench: private SSH agent environment')
   const workItemContextProjectionHandle = await ctx.sessionProjections.register(workItemContextProjection)
   ctx.effect(() => () => { void workItemContextProjectionHandle.dispose() }, 'gitee-ent-workbench: work item reminder projection')
   const workItemSessionQueues = new Map<string, Promise<void>>()
@@ -652,9 +716,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const root = workspace?.path ?? agent.session.header.cwd
       if (root === undefined) return { paths: [], error: '当前会话没有有效的本地工作区路径。' }
       const states: RepositoryState[] = []
+      const sshKey = await readGiteeSshKey(ctx)
       for (const fullPath of record.repositoryPaths) {
           signal.throwIfAborted()
-        states.push(await inspectRepository(root, fullPath))
+        const state = await inspectRepository(root, fullPath)
+        if (sshKey !== undefined && activeSshAgent !== undefined && state.status === 'ready') {
+          await configureRepositorySshAgent(state, activeSshAgent!.socketPath)
+        }
+        states.push(state)
       }
       if (states.every(state => state.status === 'ready')) {
         return { paths: states.map(state => state.fullPath + ' → ' + state.path + '（已就绪）') }
@@ -666,7 +735,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           if (state.status === 'conflict') {
             return { paths: [state.fullPath + ' → ' + state.path + '（目录冲突）'], error: '本地路径已有其他内容，插件没有覆盖。请检查该目录后再运行代码工作。' }
           }
-          cloned.push(state.status === 'ready' ? state : await ensureRepository(root, state.fullPath, signal))
+          const ready = state.status === 'ready' ? state : await ensureRepository(root, state.fullPath, signal, sshKey ? activeSshAgent?.socketPath : undefined)
+          if (sshKey !== undefined && activeSshAgent !== undefined && ready.status !== 'conflict') {
+            await configureRepositorySshAgent(ready, activeSshAgent.socketPath)
+          }
+          cloned.push(ready)
         }
       } catch {
         if (signal.aborted) throw signal.reason
@@ -677,7 +750,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }))
   ctx.tools.register(defineTool({
     name: 'ensure_work_item_repositories',
-    description: 'Check linked repositories for the current Gitee work-item session and clone any missing repositories over SSH into the current DSH Workspace repo/ directory. Reuse matching checkouts and report conflicts. Never ask for or use OAuth or MCP API tokens as Git credentials. Report SSH setup problems to the user.',
+    description: 'Check linked repositories for the current Gitee work-item session and clone any missing repositories over SSH into the current DSH Workspace repo/ directory. When the Gitee SSH key is configured, linked repository Git operations use that Host-managed identity. Reuse matching checkouts and report conflicts. Never ask for or use OAuth or MCP API tokens as Git credentials. Report SSH setup problems to the user.',
     parameters: {},
     output: {
       schema: {
@@ -704,7 +777,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const repositories: RepositoryState[] = []
       for (const fullPath of record.repositoryPaths) {
         exec.signal.throwIfAborted()
-        repositories.push(await ensureRepository(root, fullPath, exec.signal))
+        const sshKey = await readGiteeSshKey(ctx)
+        repositories.push(await ensureRepository(root, fullPath, exec.signal, sshKey ? activeSshAgent?.socketPath : undefined))
       }
       return { repositories }
     },
@@ -1360,6 +1434,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               oauthResult: null,
             }),
           }, sessionCookieRenewal(request, found))
+          return
+        }
+
+        if (request.method === 'GET' && segments.length === 1 && segments[0] === 'ssh-key') {
+          if (await requireSession(request, response, peer) === undefined) return
+          const sshKey = await readGiteeSshKey(ctx)
+          sendJson(response, 200, { configured: sshKey !== undefined, publicKey: sshKey?.publicKey ?? null })
+          return
+        }
+
+        if (request.method === 'POST' && segments.length === 1 && segments[0] === 'ssh-key') {
+          if (await requireSession(request, response, peer) === undefined) return
+          const sshKey = await createGiteeSshKey(ctx)
+          await refreshSshAgent()
+          sendJson(response, 200, { configured: true, publicKey: sshKey.publicKey })
           return
         }
 

@@ -7,9 +7,11 @@ import type { SessionListState, SessionReference, SessionSnapshot } from '@deeps
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { AccountDetails, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { classifyWorkbenchFailure, createWorkbenchApi } from '../src/client/api.ts'
 import { GiteeSidebar } from '../src/client/GiteeSidebar.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection } from '../src/client/GiteeAccountSettingsSection.tsx'
+import { GiteeDeepSeekAccountSection } from '../src/client/GiteeDeepSeekAccountSection.tsx'
 import { GiteeBrandMark, GiteeBrandName } from '../src/client/GiteeSidebarSlots.tsx'
 import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
@@ -97,6 +99,7 @@ function HarnessFrame({
   renderFactorySlot,
   showAccountLauncher,
   openNativeSettings,
+  openDeepSeekSignIn,
   deepSeekAccount,
   deepSeekAccountOperations,
 }: {
@@ -109,6 +112,7 @@ function HarnessFrame({
   readonly renderFactorySlot: ((name: string, props: Record<string, unknown>) => unknown) | undefined
   readonly showAccountLauncher: boolean | undefined
   readonly openNativeSettings: ((sectionId?: string) => void) | undefined
+  readonly openDeepSeekSignIn: (() => void) | undefined
   readonly deepSeekAccount: { readonly view: unknown; readonly failed: boolean } | undefined
   readonly deepSeekAccountOperations: {
     readonly hasRunningTasks: () => Promise<boolean>
@@ -116,6 +120,12 @@ function HarnessFrame({
   } | undefined
 }) {
   const [settingsSectionId, setSettingsSectionId] = useState<string>()
+  const [accountPageId, setAccountPageId] = useState<string>()
+  const openSettings = (sectionId?: string): void => {
+    openNativeSettings?.(sectionId)
+    if (sectionId === 'account') setAccountPageId('account')
+    else setSettingsSectionId(sectionId ?? 'general')
+  }
   const t = makeT(dict)
   const useWorkspaces = ((selector: (s: WorkspaceSnapshot) => unknown) => selector(workspaces)) as never
   const useSessions = ((selector: (s: SessionListState) => unknown) => selector(sessions)) as never
@@ -146,10 +156,7 @@ function HarnessFrame({
           wide={true}
           settingsOpen={settingsSectionId !== undefined}
           settingsShortcut={{ keys: ['⌘', ','], aria: 'Meta+Comma' }}
-          openSettings={(sectionId) => {
-            openNativeSettings?.(sectionId)
-            setSettingsSectionId(sectionId ?? 'general')
-          }}
+          openSettings={openSettings}
           openOnboarding={() => {}}
           store={store}
           t={t}
@@ -157,20 +164,22 @@ function HarnessFrame({
       ) : null}
       {settingsSectionId === 'gitee-account' ? (
         <div role="region" aria-label="Gitee 设置页容器">
-          <GiteeAccountSettingsSection close={() => { setSettingsSectionId(undefined) }} store={store} t={t}
-            openSettings={sectionId => {
-              openNativeSettings?.(sectionId)
-              if (sectionId !== 'account') setSettingsSectionId(sectionId ?? 'general')
-            }}
-            useDeepSeekAccount={selector => selector(deepSeekAccount ?? {
-              view: { status: 'credential-stored' }, failed: false,
-            }) as never}
-            account={deepSeekAccountOperations ?? {
-              hasRunningTasks: async () => false, signOut: async () => {},
-            }} />
+          <GiteeAccountSettingsSection close={() => { setSettingsSectionId(undefined) }} store={store} t={t} />
         </div>
       ) : settingsSectionId === 'models' ? (
         <div role="region" aria-label="模型">原生设置项：models</div>
+      ) : null}
+      {accountPageId === 'account' ? (
+        <div role="region" aria-label="DeepSeek 账号与余额页">
+          <GiteeDeepSeekAccountSection t={t} useDeepSeekAccountPanel={selector => selector({
+            view: deepSeekAccount?.view as AccountView | undefined,
+            details: (deepSeekAccount as { details?: Partial<AccountDetails> } | undefined)?.details,
+            failed: deepSeekAccount?.failed ?? false,
+          }) as never}
+            refreshDeepSeekAccount={async () => {}}
+            openDeepSeekSignIn={openDeepSeekSignIn ?? (() => {})}
+            deepSeekAccount={deepSeekAccountOperations ?? { hasRunningTasks: async () => false, signOut: async () => {} }} />
+        </div>
       ) : null}
       {showAccountLauncher ? <button type="button" onClick={() => { store.openSettings('models') }}>打开原生模型设置</button> : null}
       <GiteeSidebar
@@ -209,6 +218,7 @@ function renderWorkbenchFrame(
     renderFactorySlot?: (name: string, props: Record<string, unknown>) => unknown
     showAccountLauncher?: boolean
     openNativeSettings?: (sectionId?: string) => void
+    openDeepSeekSignIn?: () => void
     deepSeekAccount?: { readonly view: unknown; readonly failed: boolean }
     deepSeekAccountOperations?: {
       readonly hasRunningTasks: () => Promise<boolean>
@@ -228,6 +238,7 @@ function renderWorkbenchFrame(
       renderFactorySlot={options.renderFactorySlot}
       showAccountLauncher={options.showAccountLauncher}
       openNativeSettings={options.openNativeSettings}
+      openDeepSeekSignIn={options.openDeepSeekSignIn}
       deepSeekAccount={options.deepSeekAccount}
       deepSeekAccountOperations={options.deepSeekAccountOperations}
     />,
@@ -1490,6 +1501,73 @@ describe('gitee-ent-workbench', () => {
     expect(screen.getByRole('button', { name: 'Retry Recovery' })).toBeTruthy()
     expect(loadPersistedState().recentProject?.programId).toBe(22)
     expect(loadPersistedState().bindings['11:22']?.localRootPath).toBe('/Users/dev/unified-platform')
+  })
+
+  it('identifies a missing status route and offers a recovery retry', async () => {
+    savePersistedState({
+      recentProject: {
+        enterpriseId: 11,
+        enterpriseName: 'Acme Corp',
+        programId: 22,
+        programName: 'Unified Platform',
+      },
+      bindings: {
+        '11:22': {
+          enterpriseId: 11,
+          programId: 22,
+          localRootPath: '/Users/dev/unified-platform',
+          workspaceId: 'ws-1',
+          updatedAt: '2026-12-11T05:00:00.000Z',
+        },
+      },
+    })
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return new Response(null, { status: 404 })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const api = createWorkbenchApi()
+    const bridge = makeBridge({ api: { ...api, getStatus: () => api.getStatus() } })
+    renderWorkbenchFrame(bridge, { dict: en })
+    await screen.findByText('The Desktop workbench service is not registered. Restart DSH Desktop, then retry recovery.')
+    expect(screen.queryByRole('button', { name: 'Choose Another Project' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry Recovery' })).toBeTruthy()
+  })
+
+  it('shows errors when choosing another project also fails', async () => {
+    savePersistedState({
+      recentProject: { enterpriseId: 11, enterpriseName: 'Acme Corp', programId: 22, programName: 'Unified Platform' },
+      bindings: {
+        '11:22': {
+          enterpriseId: 11, programId: 22, localRootPath: '/Users/dev/unified-platform',
+          workspaceId: 'ws-1', updatedAt: '2026-12-11T05:00:00.000Z',
+        },
+      },
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({ connected: true, user: { id: 7, login: 'alice', name: 'Alice' }, oauthExpiresAt: null, mcpTokenConfigured: true })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises/11/programs/22')) return new Response(null, { status: 404 })
+      if (url === '/gitee-ent-workbench/api/enterprises?page=1&per_page=50') {
+        return makeJsonResponse({ error: { code: 'enterprise-list-failed', message: 'Enterprise list is still unavailable.' } }, 502)
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderWorkbenchFrame(makeBridge(), { dict: en })
+    await screen.findByText('工作台接口返回错误（HTTP 404）。')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Another Project' }))
+    await screen.findByText('Enterprise list is still unavailable.')
+    expect(screen.getByRole('button', { name: 'Choose Another Project' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry Recovery' })).toBeTruthy()
   })
 
   it('returns to local directory setup when the saved workspace path no longer exists', async () => {

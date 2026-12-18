@@ -12,6 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createWorkbenchApi } from './api.ts'
 import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
@@ -34,6 +36,7 @@ import {
 } from './GiteeMainPanels.tsx'
 import { GiteeRepositoriesPage } from './GiteeRepositoriesPage.tsx'
 import { GiteeAccountSettingsLauncher, GiteeAccountSettingsSection, GiteeSettingsIcon } from './GiteeAccountSettingsSection.tsx'
+import { GiteeDeepSeekAccountSection } from './GiteeDeepSeekAccountSection.tsx'
 import type { WorkbenchSlotInjected } from './WorkbenchSlotInjected.ts'
 import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from './GiteeWorkItemsPage.tsx'
 import { GiteeSidebar } from './GiteeSidebar.tsx'
@@ -68,7 +71,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Client services required before mounting the Gitee workbench in native DSH surfaces. */
 export const inject = [
   'slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus',
-  'remote', 'remote.account', 'accountUi',
+  'remote', 'remote.account', 'accountUi', 'remoteAccess',
 ]
 
 function createBridge(ctx: Context): WorkbenchBridge {
@@ -109,13 +112,49 @@ export function apply(ctx: Context): void {
 
   const bridge = createBridge(ctx)
   const store = createWorkbenchStore(bridge)
+  let accountPanelSnapshot: import('./WorkbenchSlotInjected.ts').DeepSeekAccountSettingsSnapshot = {
+    view: ctx.accountUi.getSnapshot().view, details: undefined, failed: ctx.accountUi.getSnapshot().failed,
+  }
+  const accountPanelListeners = new Set<() => void>()
+  const publishAccountPanel = (snapshot: import('./WorkbenchSlotInjected.ts').DeepSeekAccountSettingsSnapshot): void => {
+    accountPanelSnapshot = snapshot
+    for (const listener of accountPanelListeners) listener()
+  }
+  let accountRequestRevision = 0
+  let accountRefresh: Promise<void> | undefined
+  const refreshDeepSeekAccount = (): Promise<void> => {
+    if (accountPanelSnapshot.view?.status !== 'credential-stored') return Promise.resolve()
+    if (accountRefresh !== undefined) return accountRefresh
+    const revision = accountRequestRevision
+    const read = async <K extends 'profile' | 'balance'>(field: K): Promise<void> => {
+      try {
+        const result = field === 'profile'
+          ? await ctx.remote.account.getProfile(ctx.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
+          : await ctx.remote.account.getBalance(ctx.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
+        if (!result.ok) throw result.error
+        if (revision === accountRequestRevision && result.value !== null) {
+          publishAccountPanel({ ...accountPanelSnapshot, details: { ...accountPanelSnapshot.details, [field]: result.value } })
+        }
+      } catch {
+        if (revision === accountRequestRevision) {
+          publishAccountPanel({ ...accountPanelSnapshot, details: { ...accountPanelSnapshot.details, [field]: { status: 'failed' } } })
+        }
+      }
+    }
+    const request = Promise.all([read('profile'), read('balance')]).then(() => undefined)
+    accountRefresh = request
+    void request.finally(() => { if (accountRefresh === request) accountRefresh = undefined })
+    return request
+  }
   const slotInjected: WorkbenchSlotInjected = {
     store, bridge, openSettings: sectionId => { store.openSettings(sectionId) }, hooks: {
-      deepSeekAccount: {
-        getSnapshot: () => ctx.accountUi.getSnapshot(),
-        subscribe: listener => ctx.on('account-ui/change', listener),
+      deepSeekAccountPanel: {
+        getSnapshot: () => accountPanelSnapshot,
+        subscribe: listener => { accountPanelListeners.add(listener); return () => { accountPanelListeners.delete(listener) } },
       },
-    }, account: {
+    }, refreshDeepSeekAccount,
+    openDeepSeekSignIn: () => { ctx.get('accountSignIn')?.open() },
+    deepSeekAccount: {
       hasRunningTasks: async () => {
         const result = await ctx.remote.account.hasRunningAccountTasks()
         if (!result.ok) throw new Error('DeepSeek running task check failed')
@@ -127,6 +166,34 @@ export function apply(ctx: Context): void {
       },
     },
   }
+  ctx.remoteAccess.whenAccess('account/watch', () => {
+    const releaseAccountChange = ctx.on('account-ui/change', (state) => {
+      accountRequestRevision++
+      accountRefresh = undefined
+      publishAccountPanel({ view: state.view, details: undefined, failed: state.failed })
+      void refreshDeepSeekAccount()
+    })
+    const releaseAccountRefresh = ctx.on('account-ui/refresh', () => refreshDeepSeekAccount())
+    const releaseAccountSection = ctx.slots.inject('settings.section', function* () {
+      yield ctx.slots.register({
+        name: 'settings.section',
+        id: 'account',
+        order: -10,
+        priority: -1,
+        label: () => t('deepSeekAccountNav'),
+        locale: NS,
+        inject: () => slotInjected,
+      }, GiteeDeepSeekAccountSection)
+    })
+    return () => {
+      releaseAccountSection()
+      releaseAccountRefresh()
+      releaseAccountChange()
+      accountRequestRevision++
+      accountRefresh = undefined
+      publishAccountPanel({ view: undefined, details: undefined, failed: false })
+    }
+  })
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.contextMenus.register({
     id: 'gitee-workbench-fork',

@@ -524,7 +524,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   }
 
   const loadEnterprisesList = async (): Promise<void> => {
-    patchState({ busyAction: 'enterprises', error: undefined })
+    patchState({
+      busyAction: 'enterprises',
+      error: undefined,
+      ...(state.phase === 'recovery-error' ? { recoveryError: undefined } : {}),
+    })
     try {
       const enterprises = await bridge.api.listEnterprises()
       if (disposed) return
@@ -534,6 +538,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       const failure = toWorkbenchFailure(err)
       patchState({
         error: failure,
+        ...(state.phase === 'recovery-error' ? { recoveryError: failure } : {}),
         busyAction: null,
         ...(failure.kind === 'unauthorized' ? { phase: 'oauth' } : {}),
       })
@@ -541,7 +546,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
   }
 
   const loadProgramsList = async (enterprise: EnterpriseSummary, search?: string): Promise<void> => {
-    patchState({ busyAction: 'programs', error: undefined })
+    patchState({
+      busyAction: 'programs',
+      error: undefined,
+      ...(state.phase === 'recovery-error' ? { recoveryError: undefined } : {}),
+    })
     try {
       const programs = await bridge.api.listPrograms(enterprise.id, {
         page: 1,
@@ -558,7 +567,11 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       } else if (failure.kind === 'mcp-token-required') {
         patchState({ error: failure, mcpReturnTarget: 'programs', phase: 'mcp-token', busyAction: null })
       } else {
-        patchState({ error: failure, busyAction: null })
+        patchState({
+          error: failure,
+          ...(state.phase === 'recovery-error' ? { recoveryError: failure } : {}),
+          busyAction: null,
+        })
       }
     }
   }
@@ -1596,6 +1609,8 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
 
   return {
     getSnapshot: () => state,
+    getSshKey: () => bridge.api.getSshKey(),
+    generateSshKey: () => bridge.api.generateSshKey(),
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
