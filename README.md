@@ -19,7 +19,14 @@
 
 Web 和 Desktop 使用同一组由 Host 管理的 OAuth Client ID 与 Secret，保存在 DSH 本地凭证服务中，不写入浏览器 localStorage。两个 Host 使用相同的 DSH Home 时会共享这组凭据。旧版本的通用和 Desktop 专用插件配置会在 Host 启动时导入，授权页面首次提交的值也会由 Host 保存。两端使用同一个本机回调地址 `http://127.0.0.1:17878/gitee-ent-workbench/oauth/callback`。Host 在开始本机授权时按需监听该端口，Web 授权完成后返回 Web 工作台，Desktop 授权完成后通过 `dsh://open` 返回桌面端。两端若同时运行并同时发起本机 OAuth，会争用该端口，需先完成一端授权。可通过 `desktopOAuthCallbackPort` 调整回调端口；Web 和 Desktop profile 必须使用相同值。
 
-组合包只有一个安装项。DSH Desktop 初始化后，可在仓库目录运行 `dsh plugin --profile desktop add .` 进行本地安装；从 Git 分支安装时把 `.` 换成对应的 Git URL。
+## 安装与发布前验证
+
+使用 Node.js 24.22.3 和 pnpm 11.28.5。DSH Web 的插件管理页支持以下两种安装方式。
+
+- GitHub 地址填 `https://github.com/admintertar/gitee-ent-workbench.git`。若 pnpm 提示需要运行构建脚本，核对仓库和提交后允许该插件运行脚本并重试。
+- 本地目录先在插件根目录运行 `npm install --no-package-lock` 生成 Host 和 Web 入口，再填写该目录的绝对路径。CLI 用户可在同一目录运行 `dsh plugin --profile web add .`。Desktop 用户先启动一次桌面应用完成初始化，完全退出后将命令中的 `web` 换成 `desktop`。
+
+发布前在 GitHub Actions 的 **DSH install smoke** 中确认候选提交的四项检查都通过。PR、推送到 main、推送 `v*` 标签或手动运行都会触发检查。macOS 和 Windows 各用独立的 Web profile 验证 GitHub 指定提交和本地目录安装，检查组合包注册、两个入口的文件和语法，以及 Web 配置合成。
 
 ## 构建与验证
 
