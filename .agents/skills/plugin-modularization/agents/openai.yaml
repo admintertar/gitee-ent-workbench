@@ -1,0 +1,4 @@
+interface:
+  display_name: "插件模块化开发"
+  short_description: "按功能拆分 Gitee 工作台的 Web 与 Host，检查文件规模和模块职责"
+  default_prompt: "请使用 $plugin-modularization 检查本次工作台改动的模块边界和文件规模，给出具体的拆分方案。"

@@ -9,6 +9,16 @@
 - 使用 DSH 进行本地调试时，将运行时数据和生成物放在 `/tmp` 等插件仓库与 DSH 仓库之外的位置，避免调试过程改动 `../dsh` 工作树。
 - 每次完成修改后，都要在回复用户时说明本次修改所在的 Git 分支、修改的文件，以及本次提交所做的内容。
 
+## 模块化开发与评审
+
+新增、修改、重构或评审 Web、Host 和测试代码时，先读 [插件模块化技能](.agents/skills/plugin-modularization/SKILL.md)。
+
+- 每个文件围绕一个职责组织。入口负责依赖装配、注册和生命周期。出现可独立变化的业务流程时，按职责拆分，即使文件很短也适用。
+- Web 业务代码和样式放在 `web/src/client/features/<功能>/`。跨功能复用的 UI 放在 `web/src/client/component/`，依赖通过参数传入。Host 在 `host/src/` 下按 `routes/`、`http/`、`oauth/`、`gitee/` 等职责组织。
+- 源码和样式超过 400 行、测试超过 500 行时复查职责。新文件和扩展后的文件上限为 600 行，存量超限文件只允许等长修改或缩减。新增测试按功能另建测试文件，保留清晰的排版与注释。
+- 给关键类、接口、方法和流程步骤写清晰的中文注释，说明约定、状态变化和资源释放条件。
+- 交付前在插件根目录运行 `node .agents/skills/plugin-modularization/scripts/check-size.mjs`，按技能中的检查清单复核变更。
+
 ## 本地构建和启动
 
 仓库中的 dsh-workbench-home/profiles/web/ 是隔离 Web profile 的配置副本。OAuth Client ID 和 Secret 由 Host 保存至 DSH 本机凭证项 `GITEE_ENT_WORKBENCH_OAUTH_CLIENT`。旧版本通用字段和 Desktop 专用字段、环境变量只用于导入共享凭证项。该副本不包含凭据、会话、存储、日志和 node_modules。
