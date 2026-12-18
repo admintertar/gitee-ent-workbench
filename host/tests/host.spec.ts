@@ -5,6 +5,8 @@ import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { Context } from '@deepseek-ai/cordis'
 import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
@@ -30,6 +32,7 @@ interface HostFixture {
   readonly bindings: Map<string, unknown>
   readonly requests: RequestRecord[]
   readonly managerEntries: Map<string, Record<string, unknown>>
+  readonly tools: Map<string, { readonly definition: Record<string, unknown>; readonly dispose: () => void }>
   readonly workItemContextStates: Map<string, { readonly contextDigest: string | null; readonly lastReminder: { readonly seq: number; readonly contextDigest: string } | null }>
   readonly proposeWorkItemReminder: (sessionId: string, messages?: readonly UserMessage[]) => Promise<{ readonly kind: 'enter'; readonly messages: readonly UserMessage[] }>
   readonly access: { owner: boolean }
@@ -102,6 +105,7 @@ async function boot(
   const resolvedHostConfig = { desktopOAuthCallbackPort: callbackPort, ...hostConfig }
   const requests: RequestRecord[] = []
   const managerEntries = new Map<string, Record<string, unknown>>()
+  const tools = new Map<string, { readonly definition: Record<string, unknown>; readonly dispose: () => void }>()
   const workItemContextStates = new Map<string, { readonly contextDigest: string | null; readonly lastReminder: { readonly seq: number; readonly contextDigest: string } | null }>()
   const access = { owner: true }
   const upstream = {
@@ -113,6 +117,15 @@ async function boot(
     issueHandler: undefined as ((call: number) => Promise<Response>) | undefined,
   }
   const credentials = existingCredentials ?? await credentialFixture()
+  context.provide('tools', {
+    register: (definition: Record<string, unknown>) => {
+      const name = String(definition.name)
+      const entry = { definition, dispose: () => { tools.delete(name) } }
+      tools.set(name, entry)
+      return entry.dispose
+    },
+  } as never)
+  context.provide('workspaceRegistry', { list: () => [] } as never)
   context.provide('credentials', credentials.provider)
   context.provide('mcpManager', {
     register: (name: string, entry: Record<string, unknown>) => {
@@ -320,7 +333,7 @@ async function boot(
     signal: new AbortController().signal,
     modelSelection: { provider: 'mock', model: 'mock' },
   } as never, () => Promise.resolve({ kind: 'enter' as const, messages: [...messages] }))
-  return { context, origin: context.webServer.getOrigin(), callbackOrigin: `http://127.0.0.1:${String(callbackPort)}`, desktopCookie, bindings, requests, managerEntries, workItemContextStates, proposeWorkItemReminder, access, credentials, upstream }
+  return { context, origin: context.webServer.getOrigin(), callbackOrigin: `http://127.0.0.1:${String(callbackPort)}`, desktopCookie, bindings, requests, managerEntries, tools, workItemContextStates, proposeWorkItemReminder, access, credentials, upstream }
 }
 
 async function requestJson<T>(url: string, init: RequestInit = {}): Promise<{ readonly response: Response; readonly value: T }> {

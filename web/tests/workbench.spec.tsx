@@ -15,7 +15,7 @@ import { GiteeRepositoriesPage } from '../src/client/GiteeRepositoriesPage.tsx'
 import { GiteeKnowledgePage } from '../src/client/GiteeKnowledgePage.tsx'
 import { GiteeBugsPage, GiteeRequirementsPage, GiteeTasksPage } from '../src/client/GiteeWorkItemsPage.tsx'
 import { en, NS, zh, type WorkbenchLocaleKey } from '../src/client/locales.ts'
-import { buildWorkItemPrompt, classifyWorkItemCategory } from '../src/client/normalize.ts'
+import { buildWorkItemPrompt, classifyWorkItemCategory, repositoryPathOf } from '../src/client/normalize.ts'
 import { loadPersistedState, savePersistedState } from '../src/client/storage.ts'
 import { WorkbenchPage } from '../src/client/WorkbenchPage.tsx'
 import {
@@ -97,6 +97,8 @@ function HarnessFrame({
   renderFactorySlot,
   showAccountLauncher,
   openNativeSettings,
+  deepSeekAccount,
+  deepSeekAccountOperations,
 }: {
   readonly store: WorkbenchStore
   readonly bridge: WorkbenchBridge
@@ -107,6 +109,11 @@ function HarnessFrame({
   readonly renderFactorySlot: ((name: string, props: Record<string, unknown>) => unknown) | undefined
   readonly showAccountLauncher: boolean | undefined
   readonly openNativeSettings: ((sectionId?: string) => void) | undefined
+  readonly deepSeekAccount: { readonly view: unknown; readonly failed: boolean } | undefined
+  readonly deepSeekAccountOperations: {
+    readonly hasRunningTasks: () => Promise<boolean>
+    readonly signOut: () => Promise<void>
+  } | undefined
 }) {
   const [settingsSectionId, setSettingsSectionId] = useState<string>()
   const t = makeT(dict)
@@ -150,7 +157,17 @@ function HarnessFrame({
       ) : null}
       {settingsSectionId === 'gitee-account' ? (
         <div role="region" aria-label="Gitee 设置页容器">
-          <GiteeAccountSettingsSection close={() => { setSettingsSectionId(undefined) }} store={store} t={t} />
+          <GiteeAccountSettingsSection close={() => { setSettingsSectionId(undefined) }} store={store} t={t}
+            openSettings={sectionId => {
+              openNativeSettings?.(sectionId)
+              if (sectionId !== 'account') setSettingsSectionId(sectionId ?? 'general')
+            }}
+            useDeepSeekAccount={selector => selector(deepSeekAccount ?? {
+              view: { status: 'credential-stored' }, failed: false,
+            }) as never}
+            account={deepSeekAccountOperations ?? {
+              hasRunningTasks: async () => false, signOut: async () => {},
+            }} />
         </div>
       ) : settingsSectionId === 'models' ? (
         <div role="region" aria-label="模型">原生设置项：models</div>
@@ -192,6 +209,11 @@ function renderWorkbenchFrame(
     renderFactorySlot?: (name: string, props: Record<string, unknown>) => unknown
     showAccountLauncher?: boolean
     openNativeSettings?: (sectionId?: string) => void
+    deepSeekAccount?: { readonly view: unknown; readonly failed: boolean }
+    deepSeekAccountOperations?: {
+      readonly hasRunningTasks: () => Promise<boolean>
+      readonly signOut: () => Promise<void>
+    }
   } = {},
 ) {
   const store = createWorkbenchStore(bridge)
@@ -206,6 +228,8 @@ function renderWorkbenchFrame(
       renderFactorySlot={options.renderFactorySlot}
       showAccountLauncher={options.showAccountLauncher}
       openNativeSettings={options.openNativeSettings}
+      deepSeekAccount={options.deepSeekAccount}
+      deepSeekAccountOperations={options.deepSeekAccountOperations}
     />,
   )
   return { store, ...view }
@@ -1551,6 +1575,20 @@ describe('gitee-ent-workbench', () => {
     })
     expect(prompt).toContain('TASK-9')
     expect(prompt).toContain('> Line 1\n> Line 2')
+    expect(repositoryPathOf({
+      id: 1, name: 'zw-store-control', path: 'zw-store-control',
+      fullName: 'ai-play-store/zw-store-control', raw: { path_with_namespace: 'ai-play-store/zw-store-control' },
+    })).toBe('ai-play-store/zw-store-control')
+    expect(buildWorkItemPrompt({
+      enterpriseName: 'Acme', programName: 'Core', localRootPath: '/tmp/core',
+      repositories: [{
+        id: 1, name: 'zw-store-control', path: 'zw-store-control',
+        fullName: 'ai-play-store/zw-store-control', raw: {},
+      }], item: {
+        id: 1, ident: 'TASK-9', title: 'Audit CSS tokens', description: '', category: 'task',
+        typeLabel: '任务', stateName: '开启', raw: {},
+      },
+    })).toContain('ensure_work_item_repositories')
 
     const bundlePath = resolve(import.meta.dirname, '../lib/client.js')
     const bundleCode = readFileSync(bundlePath, 'utf8')
@@ -1586,7 +1624,10 @@ describe('gitee-ent-workbench', () => {
     }) as { PANEL_ID: string; inject: string[]; apply: (ctx: unknown) => void }
 
     expect(mod.PANEL_ID).toBe('gitee-workbench')
-    expect(mod.inject).toEqual(['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus'])
+    expect(mod.inject).toEqual([
+      'slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus',
+      'remote', 'remote.account', 'accountUi',
+    ])
 
     const injectedSlots: string[] = []
     const registerSpecs: Array<{
@@ -1667,6 +1708,14 @@ describe('gitee-ent-workbench', () => {
       sessions: { refresh: vi.fn(async () => {}) },
       uiWorkspace: { startSession: vi.fn(), openSession: vi.fn() },
       contextMenus: { register: vi.fn(() => () => {}) },
+      accountUi: {
+        getSnapshot: () => ({ view: { status: 'signed-out' }, failed: false }),
+        clientMetadata: (locale: string) => ({ version: '0.3.0-test', locale, timezoneOffsetSeconds: 28_800 }),
+      },
+      remote: { account: {
+        hasRunningAccountTasks: vi.fn(async () => ({ ok: true, value: false })),
+        signOut: vi.fn(async () => ({ ok: true, value: { status: 'signed-out' } })),
+      } },
       layout: { selectPanel: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(), toggleSidebar: vi.fn() },
       slots: {
         entries: vi.fn((name: string) => [...registeredEntries]
@@ -1979,6 +2028,13 @@ describe('gitee-ent-workbench', () => {
     expect(within(section).getByText('@rose')).toBeTruthy()
     expect(within(section).getByText('Gitee 用户 ID · 7')).toBeTruthy()
     expect(within(section).getByPlaceholderText('粘贴 GITEE_ENT_MCP_ACCESS_TOKEN')).toBeTruthy()
+    expect(within(section).getByText('已登录 DeepSeek Platform')).toBeTruthy()
+    expect(within(section).getByRole('button', { name: '打开账号与余额' })).toBeTruthy()
+    expect(within(section).getByRole('button', { name: '退出 DeepSeek 登录' })).toBeTruthy()
+    const sshKeyLink = within(section).getByRole('link', { name: '前往 Gitee 配置 SSH 公钥' })
+    expect(sshKeyLink.getAttribute('href')).toBe('https://gitee.com/profile/sshkeys')
+    expect(sshKeyLink.getAttribute('target')).toBe('_blank')
+    expect(sshKeyLink.getAttribute('rel')).toBe('noopener noreferrer')
     expect(within(section).queryByRole('button', { name: '退出登录' })).toBeNull()
     expect(within(section).queryByRole('button', { name: '切换项目' })).toBeNull()
 
@@ -2000,5 +2056,44 @@ describe('gitee-ent-workbench', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }))
     await screen.findByRole('heading', { name: '连接 Gitee 企业工作台' })
     expect(calls).toContain('/gitee-ent-workbench/api/oauth/logout')
+  })
+
+  it('opens native DeepSeek account settings and confirms sign-out from the Gitee settings page', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/gitee-ent-workbench/api/status') {
+        return makeJsonResponse({ connected: true, user: { id: 7, login: 'rose', name: 'Rose' }, oauthExpiresAt: null, mcpTokenConfigured: false })
+      }
+      if (url.startsWith('/gitee-ent-workbench/api/enterprises?page=')) return makeJsonResponse({ enterprises: [] })
+      return makeJsonResponse({ enterprises: [] })
+    }))
+    const hasRunningTasks = vi.fn(async () => false)
+    const signOut = vi.fn(async () => {})
+    const openNativeSettings = vi.fn()
+    renderWorkbenchFrame(makeBridge(), {
+      showAccountLauncher: true,
+      openNativeSettings,
+      deepSeekAccount: { view: { status: 'credential-stored' }, failed: false },
+      deepSeekAccountOperations: { hasRunningTasks, signOut },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '账号与工作台菜单' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
+    const section = await screen.findByRole('region', { name: 'Gitee账号与设置' })
+    expect(within(section).getByText('已登录 DeepSeek Platform')).toBeTruthy()
+    fireEvent.click(within(section).getByRole('button', { name: '打开账号与余额' }))
+    expect(openNativeSettings).toHaveBeenLastCalledWith('account')
+
+    fireEvent.click(within(section).getByRole('button', { name: '退出 DeepSeek 登录' }))
+    await screen.findByRole('dialog', { name: '退出 DeepSeek 登录？' })
+    expect(hasRunningTasks).toHaveBeenCalledOnce()
+    fireEvent.click(within(screen.getByRole('dialog', { name: '退出 DeepSeek 登录？' }))
+      .getAllByRole('button', { name: '取消' })[1]!)
+    expect(signOut).not.toHaveBeenCalled()
+
+    fireEvent.click(within(section).getByRole('button', { name: '退出 DeepSeek 登录' }))
+    await screen.findByRole('dialog', { name: '退出 DeepSeek 登录？' })
+    fireEvent.click(screen.getAllByRole('button', { name: '退出 DeepSeek 登录' }).at(-1)!)
+    await waitFor(() => { expect(signOut).toHaveBeenCalledOnce() })
   })
 })

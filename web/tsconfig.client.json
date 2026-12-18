@@ -26,6 +26,7 @@
     { "path": "../../dsh/packages/client/ui-conversation/tsconfig.client.json" },
     { "path": "../../dsh/packages/core/system-prompt" },
     { "path": "../../dsh/packages/client/ui-settings/tsconfig.client.json" },
+    { "path": "../../dsh/packages/client/ui-settings-account/tsconfig.json" },
     { "path": "../../dsh/packages/client/ui-sidebar" },
     { "path": "../../dsh/packages/client/ui-slots" },
     { "path": "../../dsh/packages/client/ui-workspace/tsconfig.client.json" },

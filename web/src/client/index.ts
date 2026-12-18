@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createWorkbenchApi } from './api.ts'
 import { GiteeKnowledgePage } from './GiteeKnowledgePage.tsx'
 import {
@@ -65,7 +66,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Client services required before mounting the Gitee workbench in native DSH surfaces. */
-export const inject = ['slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus']
+export const inject = [
+  'slots', 'locale', 'layout', 'workspaces', 'uiWorkspace', 'sessions', 'uiSession.sessionStatus', 'contextMenus',
+  'remote', 'remote.account', 'accountUi',
+]
 
 function createBridge(ctx: Context): WorkbenchBridge {
   return {
@@ -105,7 +109,24 @@ export function apply(ctx: Context): void {
 
   const bridge = createBridge(ctx)
   const store = createWorkbenchStore(bridge)
-  const slotInjected: WorkbenchSlotInjected = { store, bridge }
+  const slotInjected: WorkbenchSlotInjected = {
+    store, bridge, openSettings: sectionId => { store.openSettings(sectionId) }, hooks: {
+      deepSeekAccount: {
+        getSnapshot: () => ctx.accountUi.getSnapshot(),
+        subscribe: listener => ctx.on('account-ui/change', listener),
+      },
+    }, account: {
+      hasRunningTasks: async () => {
+        const result = await ctx.remote.account.hasRunningAccountTasks()
+        if (!result.ok) throw new Error('DeepSeek running task check failed')
+        return result.value
+      },
+      signOut: async () => {
+        const result = await ctx.remote.account.signOut(ctx.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
+        if (!result.ok) throw result.error
+      },
+    },
+  }
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.contextMenus.register({
     id: 'gitee-workbench-fork',

@@ -13,6 +13,8 @@ export default defineConfig({
       '@deepseek-ai/dsh-host-webserver': `${DSH_ROOT}packages/host/webserver/src/index.ts`,
       '@deepseek-ai/dsh-credentials': `${DSH_ROOT}packages/credentials/credentials/src/index.ts`,
       '@deepseek-ai/dsh-mcp-manager': `${DSH_ROOT}packages/mcp/mcp-manager/src/index.ts`,
+      '@deepseek-ai/dsh-tools': `${DSH_ROOT}packages/core/tools/src/index.ts`,
+      '@deepseek-ai/dsh-workspace': `${DSH_ROOT}packages/workspace/workspace/src/index.ts`,
       '@deepseek-ai/dsh-llm': `${DSH_ROOT}packages/llm/llm/lib/index.js`,
       '@deepseek-ai/dsh-session': `${DSH_ROOT}packages/core/session/lib/index.js`,
       '@deepseek-ai/dsh-typert-protocol': `${DSH_ROOT}packages/typert/protocol/src/index.ts`,

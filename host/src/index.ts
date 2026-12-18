@@ -10,8 +10,12 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-llm'
+import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
+import { ensureRepository, inspectRepository, normalizeRepositoryPath } from './repository-git.ts'
+import type { RepositoryState } from './repository-git.ts'
 import z from '@deepseek-ai/schemastery'
 import { workItemSessionDomain, workItemSessionKey, workItemSessionSummarySchema } from './work-item-sessions.ts'
 import { MAX_WORK_ITEM_CONTEXT_BYTES, createWorkItemContextPreStep, workItemContextProjection } from './work-item-context.ts'
@@ -19,7 +23,7 @@ import { MAX_WORK_ITEM_CONTEXT_BYTES, createWorkItemContextPreStep, workItemCont
 /** Cordis function-plugin name. */
 export const name = 'gitee-ent-workbench'
 /** Host services used by the routes and Gitee MCP Server registration. */
-export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'agents', 'sessionProjections', 'connection.authentication']
+export const inject = ['webServer', 'credentials', 'mcpManager', 'storageDomain', 'sessionController', 'agents', 'sessionProjections', 'workspaceRegistry', 'connection.authentication']
 
 /** Workbench Host configuration. */
 export interface Config {
@@ -643,6 +647,67 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return record
     },
     projectionState: agent => workItemContextProjectionHandle.stateOf(agent.session),
+    prepareRepositories: async (agent, record, signal) => {
+      const workspace = ctx.workspaceRegistry.list().find(entry => entry.sessionIds.includes(agent.session.id))
+      const root = workspace?.path ?? agent.session.header.cwd
+      if (root === undefined) return { paths: [], error: '当前会话没有有效的本地工作区路径。' }
+      const states: RepositoryState[] = []
+      for (const fullPath of record.repositoryPaths) {
+          signal.throwIfAborted()
+        states.push(await inspectRepository(root, fullPath))
+      }
+      if (states.every(state => state.status === 'ready')) {
+        return { paths: states.map(state => state.fullPath + ' → ' + state.path + '（已就绪）') }
+      }
+      const cloned: RepositoryState[] = []
+      try {
+        for (const state of states) {
+          signal.throwIfAborted()
+          if (state.status === 'conflict') {
+            return { paths: [state.fullPath + ' → ' + state.path + '（目录冲突）'], error: '本地路径已有其他内容，插件没有覆盖。请检查该目录后再运行代码工作。' }
+          }
+          cloned.push(state.status === 'ready' ? state : await ensureRepository(root, state.fullPath, signal))
+        }
+      } catch {
+        if (signal.aborted) throw signal.reason
+        return { paths: cloned.map(state => state.fullPath + ' → ' + state.path), error: '克隆 Gitee 仓库失败。请检查本机 Git、SSH 公钥和 Gitee 仓库访问权限。' }
+      }
+      return { paths: cloned.map(state => state.fullPath + ' → ' + state.path + '（' + (state.status === 'cloned' ? '已克隆' : '已就绪') + '）') }
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'ensure_work_item_repositories',
+    description: 'Check linked repositories for the current Gitee work-item session and clone any missing repositories over SSH into the current DSH Workspace repo/ directory. Reuse matching checkouts and report conflicts. Never ask for or use OAuth or MCP API tokens as Git credentials. Report SSH setup problems to the user.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false, properties: {
+          repositories: { type: 'array', required: true, items: {
+            type: 'object', additionalProperties: false, properties: {
+              fullPath: { type: 'string', required: true }, path: { type: 'string', required: true },
+              status: { type: 'string', required: true, enum: ['missing', 'ready', 'cloned', 'conflict'] },
+            },
+          } },
+        },
+      },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value.repositories) }],
+    },
+    async execute(_args, exec) {
+      if (exec.agent === undefined) throw new ToolContextUnavailableError('当前工具需要工作项 Agent 会话。')
+      const record = [...bindings.keys()]
+        .map(key => bindings.get(key))
+        .find(binding => binding !== undefined && binding.sessionId === exec.agent?.session.id && binding.active !== false)
+      if (record === undefined || !record.repositoryPaths?.length) return { repositories: [] }
+      const workspace = ctx.workspaceRegistry.list().find(entry => entry.sessionIds.includes(exec.agent!.session.id))
+      const root = workspace?.path ?? exec.agent.session.header.cwd
+      if (root === undefined) throw new Error('当前会话没有有效的 DSH Workspace 工作目录。')
+      const repositories: RepositoryState[] = []
+      for (const fullPath of record.repositoryPaths) {
+        exec.signal.throwIfAborted()
+        repositories.push(await ensureRepository(root, fullPath, exec.signal))
+      }
+      return { repositories }
+    },
   }))
   const flows = new Map<string, OAuthFlow>()
   const sessions = new Map<string, OAuthSession>()
@@ -1136,6 +1201,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             .map(record => ({
               workItemId: record.workItemId,
               sessionId: record.sessionId,
+              repositoryPaths: record.repositoryPaths,
               ...(record.summary === undefined ? {} : { summary: record.summary }),
             }))
           sendJson(response, 200, { bindings })
@@ -1169,6 +1235,17 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
             return
           }
           const summary = summaryResult?.data
+          const rawRepositoryPaths = body?.repositoryPaths
+          const repositoryPathList = rawRepositoryPaths === undefined ? undefined
+            : Array.isArray(rawRepositoryPaths) && rawRepositoryPaths.every((path): path is string => typeof path === 'string')
+              ? rawRepositoryPaths.map(normalizeRepositoryPath)
+              : undefined
+          if (rawRepositoryPaths !== undefined && (repositoryPathList === undefined
+            || repositoryPathList.some(path => path === undefined))) {
+            sendError(response, 400, 'invalid-repository-paths', '关联仓库路径无效。')
+            return
+          }
+          const repositoryPaths = repositoryPathList?.filter((path): path is string => path !== undefined)
           const savedContext = typeof body?.context === 'string' ? body.context : undefined
           if (!discard && savedContext !== undefined && Buffer.byteLength(savedContext, 'utf8') > MAX_WORK_ITEM_CONTEXT_BYTES) {
             sendError(response, 400, 'invalid-work-item-context', '工作项上下文不能超过 16 KiB。')
@@ -1225,12 +1302,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               draftId: activate ? undefined : draftId,
               ...(savedContext === undefined ? {} : { context: savedContext }),
               ...(summary === undefined ? {} : { summary }),
+              ...(repositoryPaths === undefined ? {} : { repositoryPaths }),
               updatedAt: new Date().toISOString(),
             }
             if (existing !== undefined) {
-              if (existing.active === false) {
-                await bindings.put(key, { ...existing, ...bindingFields })
-              }
+              if (existing.active === false) await bindings.put(key, { ...existing, ...bindingFields })
+              else if (repositoryPaths !== undefined) await bindings.put(key, { ...existing, repositoryPaths })
               sendJson(response, 200, { sessionId: existing.sessionId, existing: true })
               return
             }
@@ -1247,6 +1324,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
               programId,
               workItemId,
               sessionId,
+              ...(repositoryPaths === undefined ? {} : { repositoryPaths }),
               ...bindingFields,
             })
             sendJson(response, 200, { sessionId, existing: false })

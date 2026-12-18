@@ -118,6 +118,23 @@ export function normalizeRepositories(payload: unknown): RepositorySummary[] {
   return result
 }
 
+/** Resolve a repository namespace path from the enterprise project API record. */
+export function repositoryPathOf(repository: RepositorySummary): string | undefined {
+  const raw = asRecord(repository.raw)
+  const namespace = asRecord(raw.namespace)
+  const namespacePath = asString(namespace.path)
+  const fullPath = asString(repository.fullName)
+    ?? asString(raw.path_with_namespace)
+    ?? asString(raw.full_name)
+    ?? (namespacePath === undefined ? undefined : namespacePath + '/' + repository.path)
+    ?? asString(raw.ssh_url)
+    ?? asString(raw.https_url)
+    ?? asString(repository.webUrl)
+  if (fullPath === undefined) return undefined
+  const normalized = fullPath.replace(/^(?:git@gitee\.com:|(?:ssh:\/\/git@|https:\/\/)gitee\.com\/)/iu, '').replace(/\.git$/iu, '')
+  return normalized.split('/').length >= 2 ? normalized : undefined
+}
+
 /** Classify Gitee issue payloads into requirement / task / bug / other. */
 export function classifyWorkItemCategory(raw: Record<string, unknown>, ident: string): {
   readonly category: WorkItemCategory
@@ -322,7 +339,7 @@ export function buildWorkItemPrompt(params: {
   readonly item: WorkItemSummary
 }): string {
   const { enterpriseName, programName, localRootPath, repositories, item } = params
-  const repoPaths = repositories.map(repo => repo.path).filter(Boolean)
+  const repoPaths = repositories.map(repo => repo.fullName ?? repo.path).filter(Boolean)
   const body = item.description.trim()
   const quotedBody = body.length > 0
     ? body.split(/\r?\n/).map(line => `> ${line}`).join('\n')
@@ -333,6 +350,7 @@ export function buildWorkItemPrompt(params: {
     `- 企业 / 项目：${enterpriseName} / ${programName}`,
     `- 本地根目录：${localRootPath}`,
     ...(repoPaths.length > 0 ? [`- 项目关联仓库：${repoPaths.join('、')}`] : []),
+    ...(repoPaths.length > 0 ? ['- 开始代码工作前先调用 ensure_work_item_repositories，确认仓库已克隆到本地工作区的 repo/ 目录。'] : []),
     `- 工作项标识：${item.ident}`,
     `- 工作项类型：${item.typeLabel}`,
     `- 工作项状态：${item.stateName}`,

@@ -119,6 +119,7 @@ export interface WorkbenchApiClient {
     workspaceId: string
     context: string
     summary?: import('./types.ts').WorkItemSessionSummary
+    repositoryPaths?: readonly string[]
     activate?: boolean
     draftId?: string
   }): Promise<{ sessionId: string; existing: boolean }>
@@ -130,7 +131,7 @@ export interface WorkbenchApiClient {
     draftId: string
   }): Promise<{ ok: true }>
   listWorkItemSessions(enterpriseId: number, programId: number): Promise<{
-    bindings: Array<{ workItemId: number | string; sessionId: string; summary?: import('./types.ts').WorkItemSessionSummary }>
+    bindings: Array<{ workItemId: number | string; sessionId: string; summary?: import('./types.ts').WorkItemSessionSummary; repositoryPaths?: string[] }>
   }>
   listEnterpriseIssues(enterpriseId: number, options?: EnterpriseIssueQuery): Promise<{ issues: unknown; cached: boolean }>
   listIssueTypes(enterpriseId: number, options?: IssueTypeQuery): Promise<{ types: unknown; cached: boolean }>

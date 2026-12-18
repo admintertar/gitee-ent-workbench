@@ -4,7 +4,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { StartSessionOptions } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { buildWorkItemPrompt, normalizeWorkItemFilterData, unwrapList } from './normalize.ts'
+import { buildWorkItemPrompt, normalizeWorkItemFilterData, repositoryPathOf, unwrapList } from './normalize.ts'
 import { toWorkbenchFailure, type WorkbenchApiClient } from './api.ts'
 import {
   loadPersistedState,
@@ -217,6 +217,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     readonly enterpriseId: number
     readonly programId: number
     readonly workItemId: number | string
+    readonly repositoryPaths: readonly string[]
     readonly context: string
     readonly workspaceId: WorkspaceId
     readonly draftId: string
@@ -1153,6 +1154,9 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId: requestedSessionId,
       workspaceId: workspace.workspaceId,
       context,
+      repositoryPaths: (state.projectData?.repositories ?? [])
+        .map(repositoryPathOf)
+        .filter((fullPath): fullPath is string => fullPath !== undefined),
       ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
     })
     const sessionId = result.sessionId as SessionId
@@ -1217,16 +1221,23 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       draftId: crypto.randomUUID(),
     }
+    const repositoryPaths = repositories
+      .map(repositoryPathOf)
+      .filter((fullPath): fullPath is string => fullPath !== undefined)
+    const composerDraft = { ...draft, repositoryPaths }
     const discardHostDraft = async () => {
       try {
-        await bridge.api.discardWorkItemSessionDraft(draft)
+        const { repositoryPaths: _repositoryPaths, ...draftToDiscard } = composerDraft
+        await bridge.api.discardWorkItemSessionDraft(draftToDiscard)
       } catch (error) {
         patchState({ error: toWorkbenchFailure(error) })
       }
     }
     let leaseTimer: ReturnType<typeof setInterval> | undefined
     const pending = {
-      ...draft, context, workspaceId: workspace.workspaceId,
+      ...composerDraft,
+      context,
+      workspaceId: workspace.workspaceId,
       stopDiscard: () => signal?.removeEventListener('abort', discard),
       stopLease: () => {
         if (leaseTimer !== undefined) clearInterval(leaseTimer)
@@ -1247,7 +1258,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
     const prepare = preparingComposer.then(async () => {
       signal?.throwIfAborted()
       await bridge.api.getOrCreateWorkItemSession({
-        ...draft,
+        ...composerDraft,
         context,
         workspaceId: workspace.workspaceId,
         ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
@@ -1286,6 +1297,7 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
         draftId: pending.draftId,
         workspaceId: pending.workspaceId,
         context: pending.context,
+        repositoryPaths: [...pending.repositoryPaths],
         activate: false,
       })
     } finally {
@@ -1323,6 +1335,9 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId,
       workspaceId: sessionWorkspaceId,
       context,
+      repositoryPaths: [...(pending?.repositoryPaths ?? (state.projectData?.repositories ?? [])
+        .map(repositoryPathOf)
+        .filter((fullPath): fullPath is string => fullPath !== undefined))],
       ...(pending === undefined ? {} : { draftId: pending.draftId }),
       ...(item === undefined ? {} : { summary: toWorkItemSessionSummary(item) }),
       activate: true,
@@ -1377,6 +1392,9 @@ export function createWorkbenchStore(bridge: WorkbenchBridge) {
       sessionId: childSessionId,
       workspaceId: active.binding.workspaceId,
       context,
+      repositoryPaths: (state.projectData?.repositories ?? [])
+        .map(repositoryPathOf)
+        .filter((fullPath): fullPath is string => fullPath !== undefined),
       ...(item === undefined ? savedSummary === undefined ? {} : { summary: savedSummary } : { summary: toWorkItemSessionSummary(item) }),
       activate: true,
     }).then(() => {

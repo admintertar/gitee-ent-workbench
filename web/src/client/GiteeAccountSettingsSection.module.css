@@ -120,6 +120,21 @@
   line-height: 18px;
 }
 
+.link {
+  color: var(--dsw-alias-link);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+}
+
 .tokenForm {
   display: flex;
   flex-direction: column;
@@ -138,4 +153,51 @@
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
+}
+
+.confirm {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 42%);
+}
+
+.confirmContent,
+.confirmActions {
+  width: min(440px, calc(100vw - 48px));
+  padding: 20px 24px;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.confirmContent {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 0;
+  border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
+}
+
+.confirmContent h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.confirmContent p {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-top: 0;
+  border-radius: 0 0 var(--dsw-radius-lg) var(--dsw-radius-lg);
 }

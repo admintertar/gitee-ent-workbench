@@ -9,7 +9,11 @@
 
 相关设计与接口文档包括 [工作台流程与 Host API](docs/web-flow-and-host-api.md)、[MCP 工作项工具](docs/mcp-issue-tools.md)、[Web Host MCP API](docs/web-host-mcp-api.md)、[侧栏插槽设计](docs/sidebar-slot-design.md)、[插槽实现计划](docs/sidebar-slot-implementation-plan.md) 和 [工作台前置引导设计](docs/pre-workbench-onboarding-design.md)。
 
-该仓库依赖 DSH 0.3.0-rc.3 的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
+从工作项会话调用 DSH Agent 时，Host 会读取该工作项关联的仓库，并先检查当前 DSH Workspace 下的 `repo/<仓库短名>`。缺少的仓库会在工作项上下文注入前以 Gitee SSH 地址克隆，Agent 也可调用 `ensure_work_item_repositories` 获取或重试仓库准备。工具保留目录冲突并返回状态，不覆盖已有文件。私有仓库访问使用用户在 Gitee 配置的 SSH 公钥和本机 SSH agent/config，不使用 Gitee OAuth 或企业 MCP API Token。
+
+仓库关联路径来自项目仓库 `path_with_namespace`。只有提供完整 namespace 路径的仓库才会写入工作项会话仓库清单，以避免根据短仓库名克隆错误项目。
+
+该仓库兼容 DSH 0.3.0-rc.3 及以上版本的插件接口。Web Client 保留 DSH 原生侧栏和设置面板。未完成企业配置时，项目概览主面板呈现引导流程。项目成功加载后，工作台展示 Gitee 项目概览、代码仓库和知识库面板，并将工作项列表放入 Workspace 浏览区。DSH 原生设置中的 Gitee 分区用于账号和企业令牌配置，同时保留其他原生设置分区和 API Key 模型配置。
 
 ## 统一 OAuth 回调
 

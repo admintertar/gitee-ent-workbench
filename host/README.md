@@ -14,6 +14,8 @@ MCP 企业令牌使用 DSH 本地凭证项 `GITEE_ENT_MCP_ACCESS_TOKEN`。OAuth 
 
 从工作项创建的会话由 Host 在 `agent/pre-step` 中注入独立的 `<system-reminder>` 消息，消息来源为 `gitee-work-item-context`。工作项信息与引用正文保存在工作项会话绑定中。已提交且仍在模型上下文中的相同提醒会被去重，提醒被会话压缩移除后会在后续步骤重新注入。新的工作项快照会声明替代此前版本，绑定移除后会注入清空提醒。正文继续以 JSON 字符串引用，并转义提醒结束标签。
 
+工作项绑定还保留项目关联仓库的完整 namespace path。`agent/pre-step` 在继续模型步骤前检查并通过本机 `git clone` 准备工作区 `repo/<仓库短名>`。Agent 可调用 `ensure_work_item_repositories` 获取状态或重试克隆。源站固定为 `gitee.com` SSH，不将 OAuth 和 MCP API 凭证传给 Git。已有同名非仓库目录、软链接或 origin 不匹配时会返回路径冲突，不会覆盖目录。新克隆先写入临时目录并校验 origin 后移动到目标路径。
+
 在根目录通过 `node scripts/build.mjs` 构建两侧入口，运行 Host 集成测试：
 
 ```sh

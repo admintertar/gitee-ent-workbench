@@ -30,7 +30,9 @@
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-session-status",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-settings-account"
       ]
     }
   },
@@ -47,20 +49,22 @@
     "unified": "^11.0.5"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-layout": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-sidebar": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-client-ui-session-status": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.3",
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-client-locale": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-layout": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-workspace": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-session-status": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.3",
     "react": "^19.3.1",
-    "@deepseek-ai/dsh-client-ui-context-menu": "0.3.0-rc.3"
+    "@deepseek-ai/dsh-client-ui-context-menu": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-api-remotes": ">=0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings-account": ">=0.3.0-rc.3"
   }
 }

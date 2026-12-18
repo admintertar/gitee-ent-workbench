@@ -15,6 +15,7 @@ const workItemSessionSchema = z.object({
   enterpriseId: z.number().int().positive(),
   programId: z.number().int().positive(),
   workItemId: z.union([z.number().int(), z.string()]),
+  repositoryPaths: z.array(z.string().min(3).max(500)).optional(),
   sessionId: z.string().min(1),
   draftId: z.string().optional(),
   context: z.string().optional(),
