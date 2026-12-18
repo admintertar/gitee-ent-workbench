@@ -54,38 +54,8 @@ export function GiteeAccountSettingsLauncher({
 export function GiteeAccountSettingsSection({ store, t }: GiteeAccountSettingsSectionProps) {
   const snap = useWorkbenchSnapshot(store)
   const [token, setToken] = useState('')
-  const [sshKey, setSshKey] = useState<string | null>(null)
-  const [sshKeyLoading, setSshKeyLoading] = useState(true)
-  const [sshKeyBusy, setSshKeyBusy] = useState(false)
-  const [sshKeyError, setSshKeyError] = useState(false)
   const busy = snap.busyAction === 'save-mcp' || snap.busyAction === 'delete-mcp'
   const displayName = snap.user?.name?.trim() || snap.user?.login || t('accountGuest')
-  const { copied: sshKeyCopied, onCopy: copySshKey } = useClipboardCopy(sshKey ?? '')
-
-  useEffect(() => {
-    let active = true
-    void store.getSshKey().then(result => {
-      if (active) setSshKey(result.publicKey)
-    }).catch(() => {
-      if (active) setSshKeyError(true)
-    }).finally(() => {
-      if (active) setSshKeyLoading(false)
-    })
-    return () => { active = false }
-  }, [store])
-
-  const generateSshKey = async () => {
-    setSshKeyBusy(true)
-    setSshKeyError(false)
-    try {
-      const result = await store.generateSshKey()
-      setSshKey(result.publicKey)
-    } catch {
-      setSshKeyError(true)
-    } finally {
-      setSshKeyBusy(false)
-    }
-  }
 
   const saveToken = async () => {
     try {
@@ -135,34 +105,80 @@ export function GiteeAccountSettingsSection({ store, t }: GiteeAccountSettingsSe
         </div>
       </section>
 
-      <section className={css.token} aria-label={t('gitSshKeyTitle')}>
-        <div className={css.tokenHeading}>
-          <h3>{t('gitSshKeyTitle')}</h3>
-          <span data-configured={sshKey !== null}>{sshKey === null ? t('gitSshKeyMissing') : t('gitSshKeyGenerated')}</span>
-        </div>
-        <p>{t('gitSshKeyDesc')}</p>
-        {sshKeyError ? <div className={css.error} role="alert">{t('gitSshKeyError')}</div> : null}
-        {sshKeyLoading ? <div>{t('gitSshKeyLoading')}</div> : null}
-        {sshKey !== null ? (
-          <div className={css.sshKeyValue}>
-            <code>{sshKey}</code>
-            <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={copySshKey}>
-              {sshKeyCopied ? t('gitSshKeyCopied') : t('gitSshKeyCopy')}
+      <SshKeySettings store={store} t={t} />
+    </section>
+  )
+}
+
+type SshKeyState =
+  | { phase: 'loading' | 'missing' | 'generating' | 'error' | 'unsupported' }
+  | { phase: 'ready'; publicKey: string }
+
+function SshKeySettings({ store, t }: Pick<GiteeAccountSettingsSectionProps, 'store' | 't'>) {
+  const [state, setState] = useState<SshKeyState>({ phase: 'loading' })
+  const { copied, onCopy } = useClipboardCopy(state.phase === 'ready' ? state.publicKey : '')
+
+  useEffect(() => {
+    if (state.phase !== 'loading' && state.phase !== 'generating') return
+    let active = true
+    const request = state.phase === 'generating' ? store.generateSshKey() : store.getSshKey()
+    void request.then(result => {
+      if (!active) return
+      if ('supported' in result && result.supported === false) {
+        setState({ phase: 'unsupported' })
+      } else if (result.configured && result.publicKey) {
+        setState({ phase: 'ready', publicKey: result.publicKey })
+      } else {
+        setState({ phase: result.configured === false ? 'missing' : 'error' })
+      }
+    }).catch(() => {
+      if (active) setState({ phase: 'error' })
+    })
+    return () => { active = false }
+  }, [store, state.phase])
+
+  return (
+    <section className={css.token} aria-label={t('gitSshKeyTitle')}>
+      <div className={css.tokenHeading}>
+        <h3>{t('gitSshKeyTitle')}</h3>
+        {state.phase === 'ready' ? <span data-configured="true">{t('gitSshKeyGenerated')}</span> : null}
+        {state.phase === 'missing' ? <span>{t('gitSshKeyMissing')}</span> : null}
+      </div>
+      {state.phase === 'loading' ? <p role="status">{t('gitSshKeyLoading')}</p> : null}
+      {state.phase === 'unsupported' ? <p>{t('gitSshKeyUnsupported')}</p> : null}
+      {state.phase === 'error' ? (
+        <>
+          <div className={css.error} role="alert">{t('gitSshKeyError')}</div>
+          <Button type="button" variant="outline" onClick={() => { setState({ phase: 'loading' }) }}>
+            {t('gitSshKeyRetry')}
+          </Button>
+        </>
+      ) : null}
+      {state.phase === 'missing' || state.phase === 'generating' ? (
+        <>
+          <p>{t('gitSshKeyDesc')}</p>
+          <div className={css.tokenActions}>
+            <Button type="button" variant="primary" disabled={state.phase === 'generating'}
+              onClick={() => { setState({ phase: 'generating' }) }}>
+              {state.phase === 'generating' ? t('gitSshKeyGenerating') : t('gitSshKeyGenerate')}
             </Button>
           </div>
-        ) : null}
-        <p>{t('gitSshKeyGuide')}</p>
-        <div className={css.tokenActions}>
-          {sshKey === null ? (
-            <Button type="button" variant="primary" disabled={sshKeyLoading || sshKeyBusy} onClick={() => { void generateSshKey() }}>
-              {sshKeyBusy ? t('gitSshKeyGenerating') : t('gitSshKeyGenerate')}
+        </>
+      ) : null}
+      {state.phase === 'ready' ? (
+        <>
+          <p>{t('gitSshKeyGuide')}</p>
+          <div className={css.sshKeyValue}>
+            <code>{state.publicKey}</code>
+            <Button type="button" variant="outline" size="sm" icon={<IconCopyOutlineRegular size={14} />} onClick={onCopy}>
+              {copied ? t('gitSshKeyCopied') : t('gitSshKeyCopy')}
             </Button>
-          ) : null}
-        <a className={css.link} href={GITEE_SSH_KEYS_URL} target="_blank" rel="noopener noreferrer">
-          {t('gitSshKeyLink')}
-        </a>
-        </div>
-      </section>
+          </div>
+          <a className={css.link} href={GITEE_SSH_KEYS_URL} target="_blank" rel="noopener noreferrer">
+            {t('gitSshKeyLink')}
+          </a>
+        </>
+      ) : null}
     </section>
   )
 }

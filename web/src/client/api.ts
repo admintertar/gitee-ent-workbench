@@ -94,7 +94,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
 export interface WorkbenchApiClient {
   getStatus(): Promise<WorkbenchStatus>
-  getSshKey(): Promise<{ configured: boolean; publicKey: string | null }>
+  getSshKey(): Promise<{ supported?: boolean; configured: boolean; publicKey: string | null }>
   generateSshKey(): Promise<{ configured: true; publicKey: string }>
   startOAuth(input: { clientId: string; clientSecret: string }): Promise<{ authorizationUrl: string; redirectUri: string; desktop?: boolean }>
   logout(): Promise<void>

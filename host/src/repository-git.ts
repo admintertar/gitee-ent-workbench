@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, rename, rm, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -52,13 +52,17 @@ function sshCommand(sshAgentSocket?: string): string {
 
 /** Make the generated Host identity persist for ordinary Git commands in this checkout. */
 export async function configureRepositorySshAgent(state: RepositoryState, sshAgentSocket: string): Promise<void> {
+  const [repositoryPath, socketInfo] = await Promise.all([realpath(state.path), lstat(sshAgentSocket)])
+  if (repositoryPath !== resolve(state.path) || !socketInfo.isSocket()) {
+    throw new Error('Gitee SSH 仓库或 agent socket 路径无效。')
+  }
   const url = 'git@gitee.com:' + state.fullPath + '.git'
   try {
     await run('git', ['config', '--local', 'remote.origin.url', url], {
-      cwd: state.path, env: gitEnvironment(sshAgentSocket), timeout: 10_000,
+      cwd: state.path, env: gitEnvironment(), timeout: 10_000,
     })
     await run('git', ['config', '--local', 'core.sshCommand', sshCommand(sshAgentSocket)], {
-      cwd: state.path, env: gitEnvironment(sshAgentSocket), timeout: 10_000,
+      cwd: state.path, env: gitEnvironment(), timeout: 10_000,
     })
   } catch {
     throw new Error('无法为本地仓库配置 Gitee SSH 身份。')
