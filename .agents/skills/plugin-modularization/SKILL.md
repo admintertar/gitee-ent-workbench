@@ -58,6 +58,6 @@ git diff --check
 git diff --cached --check
 ~~~
 
-打包会通过 `prepare` 重建 Host 产物。需要本地运行时，再执行 `node scripts/build.mjs` 并用 `node -e "import('./host/lib/types/index.js')"` 检查入口。
+安装和打包直接读取仓库内的运行入口。修改源码后用 `node scripts/build.mjs` 重建并一起提交 `host/lib/types/index.js`、`web/lib/client.js` 和对应的两个 source map。用 `node -e "import('./host/lib/types/index.js')"` 检查入口。
 
 涉及运行时改动时，在隔离的 Web 和 Desktop 环境确认插件实际指向当前 worktree，从真实入口走通受影响流程。改动引导时验证前后切换保留输入，改动工作项时验证快速切换后的数据归属，改动插槽时验证重复挂载与释放。交付时说明验证范围、发现的问题和处理结果。

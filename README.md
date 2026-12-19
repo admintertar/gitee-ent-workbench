@@ -23,10 +23,10 @@ Web 和 Desktop 使用同一组由 Host 管理的 OAuth Client ID 与 Secret，�
 
 使用 Node.js 24.22.3 和 pnpm 11.28.5。DSH Web 的插件管理页支持以下两种安装方式。
 
-- GitHub 地址填 `https://github.com/admintertar/gitee-ent-workbench.git`。若 pnpm 提示需要运行构建脚本，核对仓库和提交后允许该插件运行脚本并重试。
-- 本地目录先在插件根目录运行 `npm install --no-package-lock` 生成 Host 和 Web 入口，再填写该目录的绝对路径。CLI 用户可在同一目录运行 `dsh plugin --profile web add .`。Desktop 用户先启动一次桌面应用完成初始化，完全退出后将命令中的 `web` 换成 `desktop`。
+- GitHub 地址填 `https://github.com/admintertar/gitee-ent-workbench.git`。指定版本可填 `github:admintertar/gitee-ent-workbench#<完整提交号>`。
+- 本地目录填下载解压或克隆后的仓库根目录绝对路径。仓库已包含 Host 和 Web 入口，可直接安装。CLI 用户可在该目录运行 `dsh plugin --profile web add .`。Desktop 用户先启动一次桌面应用完成初始化，完全退出后将命令中的 `web` 换成 `desktop`。
 
-发布前在 GitHub Actions 的 **DSH install smoke** 中确认候选提交的四项检查都通过。PR、推送到 main、推送 `v*` 标签或手动运行都会触发检查。macOS 和 Windows 各用独立的 Web profile 验证 GitHub 指定提交和本地目录安装，检查组合包注册、两个入口的文件和语法，以及 Web 配置合成。
+发布前在 GitHub Actions 的 **DSH install smoke** 中确认候选提交的四项检查都通过。PR、推送到 main、推送 `v*` 标签或手动运行都会触发检查。macOS 和 Windows 各用独立的 Web profile 直接安装 GitHub 指定提交和原始检出目录，检查组合包注册、两个入口的文件和语法，再启动 DSH Web 并请求工作台状态接口。
 
 ## 构建与验证
 
@@ -39,7 +39,7 @@ node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts
 npm pack --dry-run
 ~~~
 
-根目录 package.json 是唯一安装入口。它导出 Host 和 Client 两个 DSH 入口，构建文件分别位于 host/lib/ 与 web/lib/。
+根目录 package.json 是唯一安装入口。修改源码后，运行 `node scripts/build.mjs` 并一同提交 `host/lib/types/index.js`、`web/lib/client.js` 和两个对应的 source map。独立检出时可用 `npm install --no-package-lock` 后执行 `npm run build:bundle` 生成这四个文件。
 
 ## 本机 Web profile
 
