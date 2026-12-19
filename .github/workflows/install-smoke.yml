@@ -1,0 +1,44 @@
+name: DSH install smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: DSH install (${{ matrix.os }}, ${{ matrix.source }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        source: [github, local]
+    env:
+      PLUGIN_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      PLUGIN_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ env.PLUGIN_REPO }}
+          ref: ${{ env.PLUGIN_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Install published DSH and pnpm outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: npm install --prefix ./tools --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 pnpm@11.28.5
+      - name: Build local directory with prepare
+        if: matrix.source == 'local'
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Install and verify the Web bundle
+        run: node scripts/smoke-install.mjs ${{ matrix.source }}

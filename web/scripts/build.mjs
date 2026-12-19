@@ -69,7 +69,6 @@ async function main() {
     format: ['cjs'],
     platform: 'browser',
     target: 'es2024',
-    // Runtime packaging uses installed dependencies without the development checkout's TS paths.
     tsconfig: false,
     fixedExtension: false,
     dts: false,
@@ -81,6 +80,8 @@ async function main() {
       alwaysBundle: specifier => !isPlatformExternal(specifier),
     },
     inputOptions: {
+      // 安装时没有同级 DSH 源码，阻止 Rolldown 再次发现开发用的 tsconfig。
+      tsconfig: false,
       resolve: {
         conditionNames: [
           (process.env.NODE_ENV ?? 'production') === 'development' ? 'development' : 'production',

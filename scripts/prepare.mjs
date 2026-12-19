@@ -25,6 +25,8 @@ await build({
   platform: 'node',
   target: 'es2024',
   tsconfig: false,
+  // tsdown 将顶层 false 转为 undefined，需要同时关闭 Rolldown 对同级 DSH 开发配置的自动查找。
+  inputOptions: { tsconfig: false },
   fixedExtension: false,
   dts: false,
   clean: true,
