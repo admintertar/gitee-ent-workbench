@@ -110,9 +110,9 @@ export interface ProjectDataSnapshot {
 export interface ProjectOverviewSnapshot {
   readonly totalCount?: number | undefined
   readonly categoryCounts?: {
-    readonly requirement: number
-    readonly task: number
-    readonly bug: number
+    readonly requirement?: number
+    readonly task?: number
+    readonly bug?: number
   } | undefined
   readonly raw: Record<string, unknown>
 }

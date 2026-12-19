@@ -8,9 +8,11 @@ import {
   IconWarningOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ReactNode } from 'react'
-import { useWorkbenchSnapshot, type WorkbenchStore } from '../../workbenchStore.ts'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useWorkbenchSnapshot, type WorkbenchBridge, type WorkbenchStore } from '../../workbenchStore.ts'
+import type { ProjectDataSnapshot } from '../../types.ts'
 import type { NS } from '../../locales.ts'
+import { issueCacheKey } from '../work-items/browser.ts'
 
 export {
   BUGS_PANEL_ID, KNOWLEDGE_PANEL_ID, OVERVIEW_PANEL_ID, REQUIREMENTS_PANEL_ID, REPOSITORIES_PANEL_ID, TASKS_PANEL_ID,
@@ -52,13 +54,34 @@ export function createRepositoryCount(store: WorkbenchStore) {
 }
 
 export function createWorkItemCount(store: WorkbenchStore, category: 'requirement' | 'task' | 'bug') {
-  return function WorkItemCount({ wide }: PropsRuntime<'sidebar.panellist.trailing'>): ReactNode {
+  return function WorkItemCount({ wide, bridge }: PropsRuntime<'sidebar.panellist.trailing'> & { readonly bridge: WorkbenchBridge }): ReactNode {
     const snap = useWorkbenchSnapshot(store)
-    // 折叠时隐藏数量，避免数字与图标重叠。
-    if (!wide) return null
+    const project = snap.projectData
+    const enterpriseId = snap.activeProject?.enterprise.id
+    const programId = snap.activeProject?.program.id
+    const overviewCount = project?.overview?.categoryCounts?.[category]
+    const count = overviewCount ?? snap.issuePageCache.findLast(entry =>
+      entry.enterpriseId === enterpriseId && entry.programId === programId && entry.category === category
+      && entry.search === issueCacheKey() && entry.snapshot.totalCount !== undefined,
+    )?.snapshot.totalCount
+    const [fallback, setFallback] = useState<{ project: ProjectDataSnapshot; total: number }>()
+    const total = count ?? (fallback && fallback.project === project ? fallback.total : undefined)
 
-    const count = snap.projectData?.overview?.categoryCounts?.[category]
-    return count === undefined ? null : <span>{count}</span>
+    // 只为展开时缺少统计的分类查总数。列表的关键词、经办人和状态筛选不影响侧栏。
+    useEffect(() => {
+      if (!wide || total !== undefined || !project || enterpriseId === undefined || programId === undefined) return
+      let cancelled = false
+      void bridge.api.listIssues(enterpriseId, programId, { category, page: 1, perPage: 1 }).then(({ totalCount }) => {
+        if (!cancelled && totalCount !== undefined) {
+          setFallback({ project, total: totalCount })
+        }
+      }).catch(() => {
+        // 补查失败时保留其他分类，下一次项目刷新后重试。
+      })
+      return () => { cancelled = true }
+    }, [wide, total, project, enterpriseId, programId, bridge])
+
+    return wide && total !== undefined ? <span>{total}</span> : null
   }
 }
 

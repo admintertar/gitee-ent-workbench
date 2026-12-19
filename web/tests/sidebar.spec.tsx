@@ -27,10 +27,11 @@ describe('gitee-ent-workbench / sidebar', () => {
 
     const RepositoryCount = createRepositoryCount(store)
     const TaskCount = createWorkItemCount(store, 'task')
+    const bridge = makeBridge()
     const CountHarness = ({ wide }: { readonly wide: boolean }) => (
       <>
-        <RepositoryCount wide={wide} />
-        <TaskCount wide={wide} />
+        <RepositoryCount wide={wide} active={false} />
+        <TaskCount wide={wide} active={false} bridge={bridge} />
       </>
     )
 

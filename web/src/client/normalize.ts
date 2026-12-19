@@ -30,19 +30,19 @@ function asNumber(value: unknown): number | undefined {
   return undefined
 }
 
-/** Extract an array from either a bare array or `{ data: [...] }`. */
+/** 计数允许数字字符串，缺失或无效时保留未知状态。 */
+function asCount(value: unknown): number | undefined {
+  const count = asNumber(value)
+  return count !== undefined && Number.isSafeInteger(count) && count >= 0 ? count : undefined
+}
+
+/** 与 Host 的 listRecords 一致，保留只有总数的响应。 */
 export function unwrapList(payload: unknown): { readonly items: readonly unknown[]; readonly totalCount?: number } {
   if (Array.isArray(payload)) return { items: payload }
   const record = asRecord(payload)
-  if (Array.isArray(record.data)) {
-    const total = asNumber(record.total_count ?? record.total)
-    return total === undefined ? { items: record.data } : { items: record.data, totalCount: total }
-  }
-  if (Array.isArray(record.items)) {
-    const total = asNumber(record.total_count ?? record.total)
-    return total === undefined ? { items: record.items } : { items: record.items, totalCount: total }
-  }
-  return { items: [] }
+  const items = [record.data, record.items, record.results].find(Array.isArray) ?? []
+  const totalCount = asCount(record.total_count) ?? asCount(record.total)
+  return totalCount === undefined ? { items } : { items, totalCount }
 }
 
 /** Normalize `/api/enterprises` items. */
@@ -256,17 +256,23 @@ export function normalizeProjectLoad(
   }
 }
 
+/** 概览可能只包含部分分类。保留每个有效计数，区分未知数量与明确的零。 */
 export function normalizeProjectOverview(payload: unknown): ProjectOverviewSnapshot {
   const raw = asRecord(payload)
-  const totalCount = asNumber(raw.issues_count)
-  const requirement = asNumber(raw.features_count)
-  const task = asNumber(raw.tasks_count)
-  const bug = asNumber(raw.bugs_count)
+  const data = asRecord(raw.data)
+  const readCount = (key: string) => asCount(raw[key]) ?? asCount(data[key])
+  const totalCount = readCount('issues_count')
+  const requirement = readCount('features_count')
+  const task = readCount('tasks_count')
+  const bug = readCount('bugs_count')
+  const categoryCounts = {
+    ...(requirement === undefined ? {} : { requirement }),
+    ...(task === undefined ? {} : { task }),
+    ...(bug === undefined ? {} : { bug }),
+  }
   return {
     ...(totalCount === undefined ? {} : { totalCount }),
-    ...(requirement === undefined || task === undefined || bug === undefined
-      ? {}
-      : { categoryCounts: { requirement, task, bug } }),
+    ...(Object.keys(categoryCounts).length ? { categoryCounts } : {}),
     raw,
   }
 }
@@ -280,7 +286,11 @@ export function normalizeIssuePage(payload: {
   loadedAt: string
   cached: boolean
 }): IssuePageSnapshot {
-  const { issues, totalCount } = normalizeIssues(payload.issues)
+  const { issues, totalCount: reportedTotal } = normalizeIssues(payload.issues)
+  // 无分页元数据的数组只有在第一页已结束时才能确定总数，使用原始长度避免漏计。
+  const issueItems = Array.isArray(payload.issues) ? payload.issues : undefined
+  const completePage = payload.page === 1 && payload.hasMore === false && issueItems !== undefined
+  const totalCount = reportedTotal ?? (completePage ? issueItems.length : undefined)
   return {
     issues,
     page: payload.page,

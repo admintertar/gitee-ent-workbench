@@ -29,6 +29,11 @@ function detailSectionValue(section: WorkItemDetailSection, value: unknown): Par
   return { operationLogs: value }
 }
 
+/** 侧栏只复用未筛选的分页，缓存键和列表查询使用同一套编码。 */
+export function issueCacheKey(search = '', assignee = '', state = ''): string {
+  return [search, assignee, state].join('\u0000')
+}
+
 /** Own issue queries, filter metadata, and lazy detail requests for one mounted workbench. */
 export function createWorkItemBrowserStore({ bridge, getSnapshot, patchState, isDisposed }: WorkItemBrowserDependencies) {
   let issueQueryRevision = 0
@@ -68,7 +73,7 @@ export function createWorkItemBrowserStore({ bridge, getSnapshot, patchState, is
   }
 
   const currentIssueCacheKey = (search: string): string =>
-    `${search}\u0000${getSnapshot().assigneeFilter}\u0000${getSnapshot().stateFilter}`
+    issueCacheKey(search, getSnapshot().assigneeFilter, getSnapshot().stateFilter)
 
   /** Load filter metadata once per project, keeping it separate from list errors. */
   const loadWorkItemFilterDataForProject = async (force: boolean): Promise<void> => {
@@ -201,33 +206,34 @@ export function createWorkItemBrowserStore({ bridge, getSnapshot, patchState, is
     const currentProjectData = getSnapshot().projectData
     const overview = currentProjectData?.overview
     if (search || getSnapshot().assigneeFilter || getSnapshot().stateFilter || overview === undefined) return snapshot
-    const categoryCounts = overview.categoryCounts
-    const expectedCount = category === 'all'
-      ? overview.totalCount
-      : category === 'other' ? undefined
-        : category === 'requirement' || category === 'task' || category === 'bug'
-          ? categoryCounts?.[category]
-          : undefined
+    if (category === 'other' || snapshot.totalCount === undefined) return snapshot
+    const expectedCount = category === 'all' ? overview.totalCount : overview.categoryCounts?.[category]
     if (expectedCount === undefined || snapshot.totalCount === expectedCount) return snapshot
 
     const active = getSnapshot().activeProject
     if (active === undefined) return snapshot
+    const revision = issueQueryRevision
     const refreshedOverview = await bridge.api.loadProjectOverview(active.enterprise.id, active.program.id)
     const refreshedPage = await bridge.api.listIssues(active.enterprise.id, active.program.id, {
       page: snapshot.page,
       perPage: snapshot.perPage,
-      ...(category === 'all' ? {} : { category: category as 'requirement' | 'task' | 'bug' | 'other' }),
+      ...(category === 'all' ? {} : { category }),
     })
-    if (isDisposed() || getSnapshot().activeProject?.program.id !== active.program.id) return snapshot
     const projectData = getSnapshot().projectData
+    if (isDisposed() || revision !== issueQueryRevision || !projectData || projectData !== currentProjectData) return snapshot
+    // 概览可能只刷新部分分类。当前分类优先用新概览，缺项时采用本次无筛选列表的总数。
+    const listCount = refreshedPage.totalCount ?? snapshot.totalCount
+    const categoryCounts = { ...projectData.overview?.categoryCounts, ...refreshedOverview.categoryCounts }
+    if (category !== 'all' && refreshedOverview.categoryCounts?.[category] === undefined) {
+      categoryCounts[category] = listCount
+    }
     const mergedOverview = {
-      totalCount: refreshedOverview.totalCount,
-      categoryCounts: refreshedOverview.categoryCounts ?? categoryCounts,
+      totalCount: refreshedOverview.totalCount ?? (category === 'all' ? listCount : overview.totalCount),
+      categoryCounts,
       raw: refreshedOverview.raw,
     }
-    if (projectData !== undefined) patchState({ projectData: { ...projectData, overview: mergedOverview } })
-    patchState({ issuePageCache: [] })
-    cacheIssuePage(category, currentIssueCacheKey(''), refreshedPage.page, refreshedPage)
+    // 调用方会把新页面写入缓存，避免在切换筛选条件后重复写入。
+    patchState({ projectData: { ...projectData, overview: mergedOverview }, issuePageCache: [] })
     return refreshedPage
   }
   const searchIssues = async (search: string): Promise<void> => {
