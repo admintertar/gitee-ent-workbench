@@ -119,14 +119,28 @@ describe('Gitee Enterprise workbench Host', () => {
     }
   })
 
-  it('completes Desktop OAuth through its loopback listener without browser cookies', async () => {
+  // 每个平台都走完授权和重启恢复，避免路径分隔符导致桌面请求误走 Web 回调。
+  it.each([
+    {
+      platform: 'macOS',
+      desktopEntry: '/Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js',
+    },
+    {
+      platform: 'Windows',
+      desktopEntry: String.raw`C:\Program Files\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\index.js`,
+    },
+  ])('completes $platform Desktop OAuth through its loopback listener without browser cookies', async ({ desktopEntry }) => {
     const callbackPort = 20_000 + randomBytes(2).readUInt16BE(0) % 30_000
     const fixture = await boot(undefined, {
       desktopOAuthCallbackPort: callbackPort,
       oauthClientId: 'desktop-client-fixture',
       oauthClientSecret: 'desktop-secret-fixture',
-    }, {}, { ELECTRON_RUN_AS_NODE: '1' }, true)
+    }, { desktopEntry }, {}, true)
     try {
+      const initial = await requestJson<{ desktop: boolean }>(
+        `${fixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: fixture.desktopCookie! } },
+      )
+      expect(initial.value.desktop).toBe(true)
       const start = await requestJson<{ authorizationUrl: string; redirectUri: string; desktop: boolean }>(
         `${fixture.origin}/gitee-ent-workbench/api/oauth/start`,
         {
@@ -178,7 +192,7 @@ describe('Gitee Enterprise workbench Host', () => {
       })
       expect(JSON.stringify(status.value)).not.toContain('desktop-secret-fixture')
       expect(fixture.credentials.values.get('GITEE_ENT_WORKBENCH_OAUTH_SESSIONS')).toContain('\"desktop\"')
-      const restoredFixture = await boot(fixture.credentials, {}, {}, { ELECTRON_RUN_AS_NODE: '1' }, true)
+      const restoredFixture = await boot(fixture.credentials, {}, { desktopEntry }, {}, true)
       try {
         const restoredDesktopStatus = await requestJson<{ connected: boolean; user: { login: string } }>(
           `${restoredFixture.origin}/gitee-ent-workbench/api/status`, { headers: { cookie: restoredFixture.desktopCookie! } },
