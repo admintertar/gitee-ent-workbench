@@ -121,9 +121,11 @@ async function main() {
         async load(virtualId) {
           if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
           const fileId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+          // 使用仓库相对路径生成 CSS 类名，避免检出目录影响已提交的产物。
+          const relPath = relative(PACKAGE_DIR, fileId).split(sep).join('/')
           const source = await readFile(fileId)
           const compiled = transform({
-            filename: fileId,
+            filename: relPath,
             code: source,
             cssModules: { pattern: '[hash]_[local]' },
             minify: true,
@@ -132,7 +134,6 @@ async function main() {
           for (const [local, exp] of Object.entries(compiled.exports ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
             classMap[local] = exp.name
           }
-          const relPath = relative(PACKAGE_DIR, fileId).split(sep).join('/')
           styles.set(virtualId, {
             path: relPath,
             cssText: compiled.code.toString(),

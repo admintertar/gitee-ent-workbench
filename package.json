@@ -19,7 +19,8 @@
   },
   "files": [
     "bundle/cordis.patch.yml",
-    "host/lib/types/**",
+    "host/lib/types/index.js",
+    "host/lib/types/index.js.map",
     "host/README.md",
     "host/package.json",
     "web/lib/client.js",
@@ -30,7 +31,7 @@
     "build": "node ./scripts/build.mjs",
     "typecheck": "node ../dsh/node_modules/typescript/bin/tsc -p host/tsconfig.json --noEmit && node ../dsh/node_modules/typescript/bin/tsc -b web/tsconfig.json",
     "test": "node ../dsh/node_modules/vitest/vitest.mjs run --config host/vitest.config.ts && node ../dsh/node_modules/vitest/vitest.mjs run --config web/vitest.config.ts",
-    "prepare": "node scripts/prepare.mjs"
+    "build:bundle": "node scripts/prepare.mjs"
   },
   "dsh": {
     "bundle": {

@@ -1,4 +1,14 @@
 .DS_Store
 node_modules/
 **/lib/
+!host/lib/
+host/lib/*
+!host/lib/types/
+host/lib/types/*
+!host/lib/types/index.js
+!host/lib/types/index.js.map
+!web/lib/
+web/lib/*
+!web/lib/client.js
+!web/lib/client.js.map
 **/*.tsbuildinfo

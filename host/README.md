@@ -20,5 +20,5 @@ MCP 企业令牌使用 DSH 本地凭证项 `GITEE_ENT_MCP_ACCESS_TOKEN`。OAuth 
 
 ```sh
 node ../dsh/node_modules/vitest/vitest.mjs run --config host/vitest.config.ts
-node ../dsh/node_modules/typescript/bin/tsc -p host/tsconfig.json
+node ../dsh/node_modules/typescript/bin/tsc -p host/tsconfig.json --noEmit
 ```

@@ -37,8 +37,5 @@ jobs:
       - name: Install published DSH and pnpm outside the checkout
         working-directory: ${{ runner.temp }}
         run: npm install --prefix ./tools --no-audit --no-fund @deepseek-ai/dsh@0.3.0-rc.4 pnpm@11.28.5
-      - name: Build local directory with prepare
-        if: matrix.source == 'local'
-        run: npm install --no-package-lock --no-audit --no-fund
-      - name: Install and verify the Web bundle
+      - name: Install and start the committed bundle without building it
         run: node scripts/smoke-install.mjs ${{ matrix.source }}
