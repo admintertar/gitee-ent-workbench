@@ -661,7 +661,7 @@ function parseOAuthClientCredentials(value) {
 //#region host/src/oauth/client-credentials.ts
 /** 判断当前 Host 是否为 Desktop 子进程，以便优先读取旧 Desktop 配置。 */
 function isDesktopHost() {
-	return process.env.ELECTRON_RUN_AS_NODE === "1" && /dsh-desktop-host[\/]lib[\/]index\.js$/u.test(process.argv[1] ?? "");
+	return process.env.ELECTRON_RUN_AS_NODE === "1" && /dsh-desktop-host[\\/]lib[\\/]index\.js$/u.test(process.argv[1] ?? "");
 }
 /** 按兼容优先级读取旧配置，并将有效 OAuth Client 迁移到共享凭据。 */
 async function importOAuthClientCredentials(ctx, config, desktopHost) {

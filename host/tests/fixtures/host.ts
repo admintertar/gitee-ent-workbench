@@ -72,6 +72,7 @@ export async function boot(
   existingCredentials?: CredentialFixture,
   hostConfig: Partial<Host.Config> = {},
   options: {
+    readonly desktopEntry?: string
     readonly existingBindings?: ReadonlyArray<readonly [string, unknown]>
     readonly createSession?: (request: { workspaceId: never; sessionId?: string }) => Promise<{ sessionId: string }>
   } = {},
@@ -163,7 +164,7 @@ export async function boot(
   const electronRunAsNode = desktop ? '1' : environment.ELECTRON_RUN_AS_NODE
   if (electronRunAsNode === undefined) delete process.env.ELECTRON_RUN_AS_NODE
   else process.env.ELECTRON_RUN_AS_NODE = electronRunAsNode
-  if (desktop) process.argv[1] = '/opt/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js'
+  if (desktop) process.argv[1] = options.desktopEntry ?? '/opt/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js'
   try {
     await context.plugin(Host, resolvedHostConfig).await()
   } finally {

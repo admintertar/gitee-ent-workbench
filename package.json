@@ -1,6 +1,6 @@
 {
   "name": "gitee-ent-workbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
